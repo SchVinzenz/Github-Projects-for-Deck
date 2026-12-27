@@ -19,10 +19,10 @@ use Psr\Log\LoggerInterface;
  * Access Deck via internal services when installed, otherwise throw.
  *
  * Targets Deck 2.x (BoardService::find($boardId), StackService::findAll($boardId),
- * CardMapper::find($cardId), LabelMapper::findAll($boardId)). The Deck user
- * context is set via BoardService::setUserId(), which propagates to the shared
- * PermissionService. Full card payloads are sent on update() because Deck
- * clears omitted fields.
+ * CardMapper::find($cardId), AssignmentMapper::findAll($cardId),
+ * LabelMapper::findAll($boardId)). The Deck user context is set via
+ * BoardService::setUserId(), which propagates to the shared PermissionService.
+ * Full card payloads are sent on update() because Deck clears omitted fields.
  */
 class DeckService {
 	public function __construct(
@@ -57,6 +57,10 @@ class DeckService {
 	 * attachments via FilesAppService, whose user id is injected at construction
 	 * and is null in cron/background jobs (TypeError in DeckShareProvider).
 	 * CardMapper::find() already includes labels; the sync needs no attachments.
+	 * Mutating CardService methods still enforce Deck permissions; the card list
+	 * is already read through CardMapper in getCards().
+	 *
+	 * @return \OCA\Deck\Db\Card
 	 */
 	private function findCard(int $cardId): mixed {
 		return Server::get('OCA\Deck\Db\CardMapper')->find($cardId);
@@ -182,7 +186,6 @@ class DeckService {
 
 	public function moveCard(string $userId, int $cardId, int $targetStackId): void {
 		$this->boardService($userId);
-		$cardService = Server::get('OCA\Deck\Service\CardService');
 		$current = $this->findCard($cardId);
 		$this->updateCard($userId, $cardId, [
 			'stackId' => $targetStackId,
@@ -257,11 +260,10 @@ class DeckService {
 		try {
 			$this->boardService($userId);
 			$assignmentService = Server::get('OCA\Deck\Service\AssignmentService');
-			$cardService = Server::get('OCA\Deck\Service\CardService');
+			$assignmentMapper = Server::get('OCA\Deck\Db\AssignmentMapper');
 			$wanted = array_fill_keys($deckUserIds, true);
 			$managed = array_fill_keys($managedUserIds, true);
 			$current = [];
-			$assignmentMapper = Server::get('OCA\Deck\Db\AssignmentMapper');
 			foreach ($assignmentMapper->findAll($cardId) as $assignment) {
 				$uid = is_array($assignment) ? ($assignment['participant'] ?? '') : $assignment->getParticipant();
 				if ($uid === '') {
