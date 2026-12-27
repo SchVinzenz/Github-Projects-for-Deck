@@ -137,6 +137,78 @@ class DeckServiceTest extends TestCase {
 		$this->assertSame([[20, 'dave']], $assigned);
 	}
 
+	public function testSyncAssigneesReportsFailedAssignmentsAfterTryingAllUsers(): void {
+		$assigned = [];
+		$assignmentMapper = $this->createMock(AssignmentMapperStub::class);
+		$assignmentMapper->expects($this->once())->method('findAll')->with(20)->willReturn([self::assignment('alice')]);
+		$assignmentService = $this->createMock(AssignmentServiceStub::class);
+		$assignmentService->expects($this->never())->method('unassignUser');
+		$assignmentService->method('assignUser')->willReturnCallback(static function (int $cardId, string $uid) use (&$assigned): void {
+			$assigned[] = [$cardId, $uid];
+			if ($uid === 'bob') {
+				throw new \RuntimeException('The user is not part of the board');
+			}
+		});
+		$this->registerDeckServices([
+			'OCA\\Deck\\Service\\BoardService' => $this->boardService(),
+			'OCA\\Deck\\Service\\AssignmentService' => $assignmentService,
+			'OCA\\Deck\\Db\\AssignmentMapper' => $assignmentMapper,
+		]);
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects($this->once())->method('warning')->with(
+			'deckgithubsync: assignee assignment failed',
+			$this->callback(static fn (array $context): bool => $context['card'] === 20 && $context['user'] === 'bob'),
+		);
+
+		$failed = $this->deckService($logger)->syncAssignees('alice', 20, [' alice ', 'bob', 'carol', 'carol'], ['alice']);
+
+		$this->assertSame(['bob' => 'The user is not part of the board'], $failed, 'failed assignments are reported');
+		$this->assertSame([[20, 'bob'], [20, 'carol']], $assigned, 'every user is tried once, even after a failure');
+	}
+
+	public function testGetCardsSkipsArchivedAndTrashedCards(): void {
+		$board = new class {
+			public function getId(): int {
+				return 10;
+			}
+		};
+		$stack = new class {
+			public function getId(): int {
+				return 30;
+			}
+
+			public function getTitle(): string {
+				return 'To do';
+			}
+		};
+		$cardMapper = $this->createMock(CardMapperStub::class);
+		$cardMapper->expects($this->once())->method('findAllForStacks')->with([30])->willReturn([30 => [
+			$this->card(id: 20, title: 'Active'),
+			$this->card(id: 21, title: 'Archived', archived: true),
+			$this->card(id: 22, title: 'Trashed', deletedAt: 123),
+		]]);
+		$labelMapper = $this->createMock(LabelMapperStub::class);
+		$labelMapper->method('findAssignedLabelsForCards')->willReturn([]);
+		$assignmentMapper = $this->createMock(AssignmentMapperStub::class);
+		$assignmentMapper->method('findIn')->willReturn([]);
+		$boardService = $this->boardService();
+		$boardService->method('find')->with(10)->willReturn($board);
+		$stackMapper = $this->createMock(StackMapperStub::class);
+		$stackMapper->method('findAll')->with(10)->willReturn([$stack]);
+		$this->registerDeckServices([
+			'OCA\\Deck\\Service\\BoardService' => $boardService,
+			'OCA\\Deck\\Db\\StackMapper' => $stackMapper,
+			'OCA\\Deck\\Db\\CardMapper' => $cardMapper,
+			'OCA\\Deck\\Db\\LabelMapper' => $labelMapper,
+			'OCA\\Deck\\Db\\AssignmentMapper' => $assignmentMapper,
+		]);
+
+		$cards = $this->deckService()->getCards('alice', 10);
+
+		$this->assertSame([20], array_column($cards, 'id'));
+		$this->assertSame(['Active'], array_column($cards, 'title'));
+	}
+
 	public function testCardStateChangesUseCardMapperWithoutCardServiceFind(): void {
 		$findCalls = 0;
 		$updates = [];
@@ -204,13 +276,13 @@ class DeckServiceTest extends TestCase {
 		return $this->createMock(BoardServiceStub::class);
 	}
 
-	private function deckService(): DeckService {
+	private function deckService(?LoggerInterface $logger = null): DeckService {
 		$userManager = $this->createMock(IUserManager::class);
 		$userManager->method('get')->willReturn(null);
 		$session = $this->createMock(IUserSession::class);
 		$session->method('getUser')->willReturn(null);
 		return new DeckService(
-			$this->createMock(LoggerInterface::class),
+			$logger ?? $this->createMock(LoggerInterface::class),
 			$this->createMock(ICommentsManager::class),
 			$userManager,
 			$session,
@@ -228,8 +300,11 @@ class DeckServiceTest extends TestCase {
 		string $type = 'plain',
 		?int $done = null,
 		array $labels = [],
+		int $id = 20,
+		bool $archived = false,
+		int $deletedAt = 0,
 	): object {
-		return new class($title, $description, $stackId, $order, $duedate, $startdate, $owner, $type, $done, $labels) {
+		return new class($title, $description, $stackId, $order, $duedate, $startdate, $owner, $type, $done, $labels, $id, $archived, $deletedAt) {
 			public function __construct(
 				private string $title,
 				private string $description,
@@ -241,11 +316,26 @@ class DeckServiceTest extends TestCase {
 				private string $type,
 				private ?int $done,
 				private array $labels,
+				private int $id,
+				private bool $archived,
+				private int $deletedAt,
 			) {
 			}
 
 			public function getId(): int {
-				return 20;
+				return $this->id;
+			}
+
+			public function getArchived(): bool {
+				return $this->archived;
+			}
+
+			public function getDeletedAt(): int {
+				return $this->deletedAt;
+			}
+
+			public function getLastModified(): int {
+				return 1;
 			}
 
 			public function getTitle(): string {
@@ -323,6 +413,13 @@ class DeckServiceTest extends TestCase {
 
 interface BoardServiceStub {
 	public function setUserId(string $userId): void;
+
+	public function find(int $boardId): object;
+}
+
+interface StackMapperStub {
+	/** @return array<int, object> */
+	public function findAll(int $boardId): array;
 }
 
 interface CardServiceStub {
@@ -341,11 +438,17 @@ interface CardServiceStub {
 
 interface CardMapperStub {
 	public function find(int $cardId): mixed;
+
+	/** @param int[] $stackIds @return array<int, array<int, object>> */
+	public function findAllForStacks(array $stackIds): array;
 }
 
 interface LabelMapperStub {
 	/** @return array<int, object> */
 	public function findAll(int $boardId): array;
+
+	/** @param int[] $cardIds @return array<int, object> */
+	public function findAssignedLabelsForCards(array $cardIds): array;
 }
 
 interface LabelServiceStub {
@@ -355,6 +458,9 @@ interface LabelServiceStub {
 interface AssignmentMapperStub {
 	/** @return array<int, object> */
 	public function findAll(int $cardId): array;
+
+	/** @param int[] $cardIds @return array<int, object> */
+	public function findIn(array $cardIds): array;
 }
 
 interface AssignmentServiceStub {

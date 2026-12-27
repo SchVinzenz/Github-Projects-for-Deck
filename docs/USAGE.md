@@ -71,3 +71,8 @@ nur dann auf Deck-Karten, wenn ein Webhook-Event (`deleted`, `archived`,
 `restored`) ankommt. Reines Fehlen im Listing löst **nie** Löschungen aus.
 Umgekehrt genauso dokumentiert verhalten – im Zweifel auf beiden Seiten
 aufräumen.
+
+Archivierte oder gelöschte Deck-Karten werden beim Sync übersprungen. Die
+Zuordnung bleibt bestehen: Wird die Karte wiederhergestellt oder
+entarchiviert, läuft der Abgleich weiter. Das Archivieren einer Deck-Karte
+archiviert das GitHub-Item nicht.

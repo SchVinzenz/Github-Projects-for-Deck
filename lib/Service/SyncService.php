@@ -72,6 +72,13 @@ class SyncService {
 		}
 	}
 
+	/** @param array<string,string> $failed Deck user id => error message */
+	private function recordAssigneeFailures(array $failed): void {
+		foreach ($failed as $uid => $message) {
+			$this->warnings[] = $this->l->t('Assignee %s could not be assigned: %s', [$uid, $message]);
+		}
+	}
+
 	public function syncBoard(BoardMap $map): array {
 		$lockPath = 'deckgithubsync:map:' . $map->getId();
 		$this->locks->acquireLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
@@ -370,9 +377,12 @@ class SyncService {
 							continue;
 						}
 						if ($allowToDeck && $allowToGithub && $this->newerSide($card, $gItem) === 'github') {
-							$patch = $this->pullGithubToDeck($map, $userId, $card, $gItem, $fieldMap, $stackByTitle, $dateFieldId, $userMap, $statusFieldId, $startFieldId);
+							$pulled = $this->pullGithubToDeck($map, $userId, $card, $gItem, $fieldMap, $stackByTitle, $dateFieldId, $userMap, $statusFieldId, $startFieldId);
 							$existing->setGithubHash($this->hashGithub($gItem));
-							$existing->setDeckHash($this->hashDeck(array_merge($card, $patch)));
+							$existing->setDeckHash($this->hashDeck(array_merge($card, $pulled['patch'], [
+								'labels' => $pulled['labels'],
+								'assignedUsers' => $pulled['assignedUsers'],
+							])));
 							$this->itemMaps->update($existing);
 							$stats['github_to_deck']++;
 							continue;
@@ -478,11 +488,12 @@ class SyncService {
 							$this->itemMaps->update($link);
 							continue;
 						}
-						$patch = $this->pullGithubToDeck($map, $userId, $card, $item, $fieldMap, $stackByTitle, $dateFieldId, $userMap, $statusFieldId, $startFieldId);
+						$pulled = $this->pullGithubToDeck($map, $userId, $card, $item, $fieldMap, $stackByTitle, $dateFieldId, $userMap, $statusFieldId, $startFieldId);
 						$link->setGithubHash($this->hashGithub($item));
-						if ($patch !== []) {
-							$link->setDeckHash($this->hashDeck(array_merge($card, $patch)));
-						}
+						$link->setDeckHash($this->hashDeck(array_merge($card, $pulled['patch'], [
+							'labels' => $pulled['labels'],
+							'assignedUsers' => $pulled['assignedUsers'],
+						])));
 						$this->itemMaps->update($link);
 						$stats['github_to_deck']++;
 						continue;
@@ -537,8 +548,11 @@ class SyncService {
 							}
 						}
 						$this->bestEffort(function () use ($userId, $cardId, $deckUids, $content, $userMap, &$assigneesApplied): void {
-							$this->deck->syncAssignees($userId, $cardId, $deckUids, ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck']));
-							$assigneesApplied = $deckUids;
+							$failed = $this->deck->syncAssignees($userId, $cardId, $deckUids, ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck']));
+							$this->recordAssigneeFailures($failed);
+							// Record only applied users so failed assignments do not look like a
+							// Deck change on the next sync.
+							$assigneesApplied = array_values(array_diff($deckUids, array_map('strval', array_keys($failed))));
 						}, 'assignees GitHub→Deck');
 					}
 					if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_DECK) && ($content['__typename'] ?? '') === 'Issue') {
@@ -796,6 +810,9 @@ class SyncService {
 		return null;
 	}
 
+	/**
+	 * @return array{patch: array, labels: string[], assignedUsers: string[]}
+	 */
 	private function pullGithubToDeck(BoardMap $map, string $userId, array $card, array $gItem, array $fieldMap, array $stackByTitle, string $dateFieldId = '', array $userMap = [], string $statusFieldId = '', string $startFieldId = ''): array {
 		$content = $gItem['content'] ?? [];
 		$patch = [];
@@ -839,10 +856,16 @@ class SyncService {
 			$this->deck->setDone($userId, (int)$card['id'], (bool)$content['closed']);
 			$patch['done'] = (bool)$content['closed'];
 		}
+		$labelsState = $card['labels'] ?? [];
 		if ($this->fieldAllowed($fieldMap, 'labels', BoardMap::DIR_TO_DECK)) {
 			$ghLabels = GithubProjectService::labelsOf($gItem);
-			$this->bestEffort(fn () => $this->deck->syncLabels($userId, $map->getDeckBoardId(), (int)$card['id'], $ghLabels, !($content['labels']['pageInfo']['hasNextPage'] ?? false)), 'labels GitHub→Deck');
+			$replace = !($content['labels']['pageInfo']['hasNextPage'] ?? false);
+			$this->bestEffort(function () use ($userId, $map, $card, $ghLabels, $replace, &$labelsState): void {
+				$this->deck->syncLabels($userId, $map->getDeckBoardId(), (int)$card['id'], $ghLabels, $replace);
+				$labelsState = $this->applyLabelState($labelsState, $ghLabels, $replace);
+			}, 'labels GitHub→Deck');
 		}
+		$assigneesState = $card['assignedUsers'] ?? [];
 		if ($this->fieldAllowed($fieldMap, 'assignees', BoardMap::DIR_TO_DECK) && $userMap !== []) {
 			$deckUids = [];
 			foreach (GithubProjectService::assigneesOf($gItem) as $login) {
@@ -851,13 +874,99 @@ class SyncService {
 					$deckUids[] = $uid;
 				}
 			}
-			$this->bestEffort(fn () => $this->deck->syncAssignees($userId, (int)$card['id'], $deckUids, ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck'])), 'assignees GitHub→Deck');
+			$managed = ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck']);
+			$this->bestEffort(function () use ($userId, $card, $deckUids, $managed, &$assigneesState): void {
+				$failed = $this->deck->syncAssignees($userId, (int)$card['id'], $deckUids, $managed);
+				$this->recordAssigneeFailures($failed);
+				$assigneesState = $this->applyAssigneeState($assigneesState, $deckUids, $managed, $failed);
+			}, 'assignees GitHub→Deck');
 		}
 		if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_DECK)
 			&& ($content['__typename'] ?? '') === 'Issue') {
 			$this->bestEffort(fn () => $this->pullMissingComments($userId, (int)$card['id'], $gItem), 'comments GitHub→Deck');
 		}
-		return $patch;
+		return ['patch' => $patch, 'labels' => $labelsState, 'assignedUsers' => $assigneesState];
+	}
+
+	/**
+	 * Expected Deck label list after syncLabels(): existing casing and order are
+	 * kept, removed labels are dropped and missing GitHub labels are appended.
+	 *
+	 * @param string[] $existing
+	 * @param string[] $ghLabels
+	 * @return string[]
+	 */
+	private function applyLabelState(array $existing, array $ghLabels, bool $replace): array {
+		$wanted = [];
+		foreach ($ghLabels as $title) {
+			$title = trim((string)$title);
+			if ($title === '') {
+				continue;
+			}
+			$key = mb_strtolower($title);
+			if (!isset($wanted[$key])) {
+				$wanted[$key] = $title;
+			}
+		}
+		$result = [];
+		$seen = [];
+		foreach ($existing as $title) {
+			$title = (string)$title;
+			$key = mb_strtolower($title);
+			if ($title === '' || isset($seen[$key]) || ($replace && !isset($wanted[$key]))) {
+				continue;
+			}
+			$result[] = $title;
+			$seen[$key] = true;
+		}
+		foreach ($wanted as $key => $title) {
+			if (!isset($seen[$key])) {
+				$result[] = $title;
+				$seen[$key] = true;
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Expected Deck assignee list after syncAssignees(): existing assignees keep
+	 * their order, managed users no longer wanted are dropped, wanted users that
+	 * were assigned successfully are appended, failed ones are left out.
+	 *
+	 * @param string[] $existing
+	 * @param string[] $wantedUids
+	 * @param string[] $managedUids
+	 * @param array<string,string> $failed failed Deck user id => message
+	 * @return string[]
+	 */
+	private function applyAssigneeState(array $existing, array $wantedUids, array $managedUids, array $failed): array {
+		$managed = [];
+		foreach ($managedUids as $uid) {
+			$managed[trim((string)$uid)] = true;
+		}
+		$wanted = [];
+		foreach ($wantedUids as $uid) {
+			$wanted[trim((string)$uid)] = true;
+		}
+		$result = [];
+		$seen = [];
+		foreach ($existing as $uid) {
+			$uid = trim((string)$uid);
+			if ($uid === '' || isset($seen[$uid]) || (isset($managed[$uid]) && !isset($wanted[$uid]))) {
+				continue;
+			}
+			$result[] = $uid;
+			$seen[$uid] = true;
+		}
+		foreach ($wantedUids as $uid) {
+			$uid = trim((string)$uid);
+			if ($uid === '' || isset($seen[$uid]) || isset($failed[$uid])) {
+				continue;
+			}
+			$result[] = $uid;
+			$seen[$uid] = true;
+		}
+		return $result;
 	}
 
 	private function pullMissingComments(string $userId, int $cardId, array $gItem): void {

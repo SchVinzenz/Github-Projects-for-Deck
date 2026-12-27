@@ -145,6 +145,12 @@ class DeckService {
 				}
 			}
 			foreach ($cards as $details) {
+				// Deck already filters archived and trashed cards in findAllForStacks().
+				// Keep them frozen if a mapper ever returns them: links stay intact and
+				// sync resumes when the card is unarchived or restored.
+				if ($details->getArchived() || (int)$details->getDeletedAt() !== 0) {
+					continue;
+				}
 				$out[] = [
 					'id' => $details->getId(),
 					'stackId' => $details->getStackId(),
@@ -285,14 +291,34 @@ class DeckService {
 		}
 	}
 
-	/** Synchronize mapped Deck users; unknown users are skipped. @param string[] $deckUserIds @param string[] $managedUserIds */
-	public function syncAssignees(string $userId, int $cardId, array $deckUserIds, array $managedUserIds = []): void {
+	/**
+	 * Synchronize mapped Deck users. All users are tried even when one fails;
+	 * failed assignments (for example a user who is not on the board) are
+	 * returned to the caller and logged instead of being swallowed.
+	 *
+	 * @param string[] $deckUserIds
+	 * @param string[] $managedUserIds
+	 * @return array<string,string> failed Deck user id => error message
+	 */
+	public function syncAssignees(string $userId, int $cardId, array $deckUserIds, array $managedUserIds = []): array {
 		try {
 			$this->boardService($userId);
 			$assignmentService = Server::get('OCA\Deck\Service\AssignmentService');
 			$assignmentMapper = Server::get('OCA\Deck\Db\AssignmentMapper');
-			$wanted = array_fill_keys($deckUserIds, true);
-			$managed = array_fill_keys($managedUserIds, true);
+			$wanted = [];
+			foreach ($deckUserIds as $u) {
+				$u = trim((string)$u);
+				if ($u !== '') {
+					$wanted[$u] = true;
+				}
+			}
+			$managed = [];
+			foreach ($managedUserIds as $u) {
+				$u = trim((string)$u);
+				if ($u !== '') {
+					$managed[$u] = true;
+				}
+			}
 			$current = [];
 			foreach ($assignmentMapper->findAll($cardId) as $assignment) {
 				$uid = is_array($assignment) ? ($assignment['participant'] ?? '') : $assignment->getParticipant();
@@ -304,16 +330,20 @@ class DeckService {
 					$assignmentService->unassignUser($cardId, $uid);
 				}
 			}
-			foreach ($deckUserIds as $u) {
+			$failed = [];
+			foreach (array_keys($wanted) as $u) {
 				if (isset($current[$u])) {
 					continue;
 				}
 				try {
-					$assignmentService->assignUser($cardId, trim($u));
+					$assignmentService->assignUser($cardId, $u);
+					$current[$u] = true;
 				} catch (\Throwable $e) {
-					$this->logger->debug('deckgithubsync: assignee sync skipped', ['user' => $u]);
+					$failed[$u] = $e->getMessage();
+					$this->logger->warning('deckgithubsync: assignee assignment failed', ['card' => $cardId, 'user' => $u, 'exception' => $e]);
 				}
 			}
+			return $failed;
 		} catch (\Throwable $e) {
 			$this->logger->debug('deckgithubsync: assignee sync failed', ['exception' => $e]);
 			throw $e;
