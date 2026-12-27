@@ -21,6 +21,7 @@ You can import the [sample board export](docs/demo-board.json) through Deck's **
 - Creates and updates cards and Project items in both directions. Without a repository, items are Project drafts; with a repository, the app uses GitHub Issues.
 - Syncs title, description, labels, assignees, start and due dates, completion state, and comments. Each field can be set to both directions, one direction, or off.
 - Offers GitHub OAuth or a personal access token for each user. A GitHub App can provide server-side credentials.
+- Previews likely item and list changes, lets you choose which side wins conflicts per mapping, and shows counts for the last ten runs.
 - Runs on Nextcloud background jobs, with manual sync and an optional GitHub webhook.
 
 Deck attachments stay in Nextcloud. Assignees require a GitHub-to-Nextcloud user mapping. Pull requests appear as read-only Deck cards. Existing Issues are not moved between repositories.

@@ -11,6 +11,7 @@ use OCA\DeckGithubSync\Db\ItemMapMapper;
 use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
+use OCA\DeckGithubSync\Service\SyncHistory;
 use OCA\DeckGithubSync\Service\SyncService;
 use OCP\IDBConnection;
 use OCP\IL10N;
@@ -68,7 +69,14 @@ class DeckSyncTest extends TestCase {
 			$github->method('getIssueComments')->willReturn([['body' => 'Hello', 'user' => 'bob']]);
 			$github->expects($this->once())->method('addIssueComment')->with($uid, 'example/repo', 7, '[Deck] Reply');
 			$sync = new SyncService($maps, $items, Server::get(UserMapMapper::class), $deck, $github,
-				$users, $session, Server::get(LoggerInterface::class), $this->createStub(IL10N::class), Server::get(ILockingProvider::class));
+				$users, $session, Server::get(LoggerInterface::class), $this->createStub(IL10N::class), Server::get(ILockingProvider::class), Server::get(SyncHistory::class));
+
+			$preview = $sync->preview($map);
+			$this->assertSame(['stack', 'card'], array_column($preview['changes'], 'action'));
+			$this->assertSame([], $deck->getStacks($uid, $board->getId()));
+			$this->assertSame([], $items->findByMap($map->getId()));
+			$this->assertSame([], $sync->history($map));
+			$this->assertSame(0, $maps->findById($map->getId())->getLastSync());
 
 			foreach ([1, 0] as $expected) {
 				$result = $sync->syncBoard($maps->findById($map->getId()));
@@ -76,6 +84,8 @@ class DeckSyncTest extends TestCase {
 				$this->assertSame([], $result['warnings']);
 				$this->assertSame($expected, $result['github_to_deck']);
 			}
+			$this->assertSame([], $sync->preview($map)['changes']);
+			$this->assertSame([0, 1], array_column(Server::get(SyncService::class)->history($map), 'github_to_deck'));
 			$this->assertCount(1, $items->findByMap($map->getId()));
 			$cards = $deck->getCards($uid, $board->getId());
 			$this->assertCount(1, $cards);

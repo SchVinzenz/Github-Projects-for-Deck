@@ -56,15 +56,43 @@
 							<option value="github_to_deck">GitHub → Deck</option>
 						</select>
 					</label>
+					<label v-if="m.direction === 'both'">{{ tr('If both sides changed') }}
+						<select v-model="m.conflictPolicy" @change="update(m)">
+							<option value="newest">{{ tr('Use newer version') }}</option>
+							<option value="deck">{{ tr('Prefer Deck') }}</option>
+							<option value="github">{{ tr('Prefer GitHub') }}</option>
+						</select>
+					</label>
 					<label>{{ tr('Issue repository') }}
 						<input v-model.trim="m.githubRepository" list="deckghs-repositories" :placeholder="tr('empty = draft')" @change="update(m)" />
 					</label>
 					<span class="deckghs-muted">{{ tr("A repository converts linked drafts to issues on the next sync.") }}</span>
 					<span class="deckghs-spacer" />
-					<button class="deckghs-btn primary" :disabled="syncing[m.id]" @click="sync(m)">{{ syncing[m.id] ? tr('Syncing …') : tr('Sync now') }}</button>
+					<button class="deckghs-btn" :disabled="syncing[m.id] || previewing[m.id]" @click="preview(m)">{{ previewing[m.id] ? tr('Loading …') : tr('Preview') }}</button>
+					<button class="deckghs-btn primary" :disabled="syncing[m.id] || previewing[m.id]" @click="sync(m)">{{ syncing[m.id] ? tr('Syncing …') : tr('Sync now') }}</button>
 					<button class="deckghs-btn danger" @click="remove(m)">{{ tr("Delete") }}</button>
 				</div>
 				<p v-if="results[m.id]" :class="resultErrors[m.id] ? 'deckghs-note deckghs-note-err' : 'deckghs-note deckghs-note-ok'">{{ results[m.id] }}</p>
+				<section v-if="previews[m.id]" class="deckghs-preview" aria-live="polite">
+					<strong>{{ tr('Estimated changes') }} ({{ previews[m.id].length }})</strong>
+					<p class="deckghs-muted">{{ tr('No changes were made. This estimate excludes comments and individual field changes. Sync checks the data again.') }}</p>
+					<ul>
+						<li v-for="(change, i) in previews[m.id]" :key="i">
+							<strong v-if="change.conflict">{{ tr('Conflict') }} · </strong>
+							{{ actionLabel(change.action) }} · {{ change.title }}
+						</li>
+					</ul>
+					<button class="deckghs-btn" @click="delete previews[m.id]">{{ tr('Close preview') }}</button>
+				</section>
+				<details>
+					<summary>{{ tr('Sync history') }}</summary>
+					<p v-if="!m.history?.length" class="deckghs-muted">{{ tr('No runs recorded yet.') }}</p>
+					<ol class="deckghs-history">
+						<li v-for="(run, i) in m.history" :key="i">
+							{{ new Date(run.time * 1000).toLocaleString() }} · {{ summary(run) }}
+						</li>
+					</ol>
+				</details>
 				<details @toggle="loadDateFields(m, $event)">
 					<summary>{{ tr("Field sync & assignees") }}</summary>
 					<p class="deckghs-muted">{{ tr("Choose which fields sync in each direction, then map GitHub assignees to Deck users.") }}</p>
@@ -150,6 +178,18 @@ import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 import { tr } from '../l10n.js'
 
+const ACTIONS = {
+	stack: 'Create Deck list',
+	option: 'Add GitHub status',
+	link: 'Link matching titles',
+	draft: 'Create GitHub draft',
+	issue: 'Create GitHub issue',
+	card: 'Create Deck card',
+	push: 'Update GitHub',
+	pull: 'Update Deck',
+	missing: 'Skip unavailable item',
+	convert: 'Convert draft to issue',
+}
 const DIRS = { both: 'Bidirectional', deck_to_github: 'Deck → GitHub', github_to_deck: 'GitHub → Deck' }
 const OAUTH_ERRORS = {
 	no_oauth_app: 'GitHub OAuth is not fully configured. Check the client ID and secret in admin settings.',
@@ -184,6 +224,8 @@ export default {
 			results: {},
 			resultErrors: {},
 			syncing: {},
+			previews: {},
+			previewing: {},
 			checkingConnection: false,
 			savingPat: false,
 			creating: false,
@@ -324,10 +366,11 @@ export default {
 			}
 		},
 		async update(m) {
+			delete this.previews[m.id]
 			try {
 				const { data } = await axios.put(apiUrl(`/api/v1/mappings/${m.id}`), {
 					direction: m.direction,
-					fieldConfig: m.fieldConfig,
+					fieldConfig: { ...m.fieldConfig, _conflict: m.conflictPolicy },
 					githubRepository: m.githubRepository || '',
 					dateFieldId: m.dateFieldId || '',
 				})
@@ -364,7 +407,30 @@ export default {
 				this.error = e.response?.data?.error || tr('Mapping could not be deleted.')
 			}
 		},
+		actionLabel(action) {
+			return tr(ACTIONS[action] || action)
+		},
+		summary(run) {
+			return tr('Deck→GitHub: {toGithub}, GitHub→Deck: {toDeck}', { toGithub: run.deck_to_github, toDeck: run.github_to_deck })
+				+ (run.errors ? tr(', errors: {count}', { count: run.errors }) : '')
+				+ (run.warnings ? tr(', warnings: {count}', { count: run.warnings }) : '')
+		},
+		async preview(m) {
+			this.error = ''
+			this.previewing[m.id] = true
+			delete this.previews[m.id]
+			try {
+				const { data } = await axios.post(apiUrl(`/api/v1/sync/${m.id}/preview`))
+				this.previews[m.id] = data.changes
+			} catch (e) {
+				if (e.response?.data?.retryAt) m.cooldownUntil = e.response.data.retryAt
+				this.error = tr('Preview failed.')
+			} finally {
+				this.previewing[m.id] = false
+			}
+		},
 		async sync(m) {
+			delete this.previews[m.id]
 			this.syncing[m.id] = true
 			this.error = ''
 			this.notice = ''
@@ -376,8 +442,8 @@ export default {
 				}
 				const errs = (data.errors || []).length
 				const warns = (data.warnings || []).length
-				this.results[m.id] = tr('Deck→GitHub: {toGithub}, GitHub→Deck: {toDeck}', { toGithub: data.deck_to_github, toDeck: data.github_to_deck })
-					+ (errs ? tr(', errors: {count}', { count: errs }) : '') + (warns ? tr(', warnings: {count}', { count: warns }) : '')
+				this.results[m.id] = this.summary({ ...data, errors: errs, warnings: warns })
+				if (data.history) m.history = data.history
 				this.resultErrors[m.id] = errs > 0
 				if (errs) {
 					this.error = data.errors.join('; ')
@@ -471,6 +537,9 @@ export default {
 .deckghs-fields select { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); padding: 6px 8px; color: var(--color-main-text); }
 .deckghs-users { margin-top: 8px; }
 .deckghs-subheading { margin: 16px 0 4px; font-size: 1.1em; }
+.deckghs-preview { margin-top: 12px; padding: 12px; border-inline-start: 3px solid var(--color-primary-element); }
+.deckghs-preview ul, .deckghs-history { max-height: 18rem; overflow: auto; overflow-wrap: anywhere; }
+.deckghs-preview li, .deckghs-history li { padding: 6px 0; border-bottom: 1px solid var(--color-border); }
 .deckghs-map details { margin-top: 8px; }
 .deckghs-map summary, .deckghs-pat summary { cursor: pointer; color: var(--color-text-maxcontrast); border-radius: var(--border-radius); padding: 2px 4px; display: inline-block; }
 .deckghs-map summary:hover, .deckghs-pat summary:hover { color: var(--color-main-text); background: var(--color-background-hover); }

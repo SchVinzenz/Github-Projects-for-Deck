@@ -13,6 +13,7 @@ use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
 use OCA\DeckGithubSync\Service\SyncService;
+use OCA\DeckGithubSync\Service\SyncState;
 use OCP\IL10N;
 use OCP\Lock\ILockingProvider;
 use OCP\IUserManager;
@@ -415,7 +416,7 @@ class SyncReliabilityTest extends TestCase {
 		$sync = new SyncService($maps, $items, $users, $deck, $github,
 			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class),
 			$this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
-		$link->setDeckHash($sync->hashDeck($card));
+		$link->setDeckHash(SyncState::hashDeck($card));
 
 		$result = $sync->syncBoard($map);
 
@@ -484,7 +485,7 @@ class SyncReliabilityTest extends TestCase {
 		$this->assertSame([], $result['errors']);
 		$this->assertNotSame([], $result['warnings']);
 		$this->assertInstanceOf(ItemMap::class, $inserted);
-		$this->assertSame($sync->hashDeck([
+		$this->assertSame(SyncState::hashDeck([
 			'title' => 'GitHub issue', 'description' => 'Description', 'stackId' => 31,
 			'duedate' => null, 'startdate' => null, 'done' => true,
 			'labels' => [], 'assignedUsers' => [],
@@ -559,7 +560,7 @@ class SyncReliabilityTest extends TestCase {
 		$this->assertStringContainsString('bob', $warnings);
 		$this->assertStringContainsString('The user is not part of the board', $warnings);
 		$this->assertInstanceOf(ItemMap::class, $inserted);
-		$this->assertSame($sync->hashDeck([
+		$this->assertSame(SyncState::hashDeck([
 			'title' => 'GitHub issue', 'description' => 'Description', 'stackId' => 31,
 			'duedate' => null, 'startdate' => null, 'done' => true,
 			'labels' => [], 'assignedUsers' => ['alice'],
@@ -641,7 +642,7 @@ class SyncReliabilityTest extends TestCase {
 		$l10n->method('t')->willReturnCallback(static fn (string $text, array $params = []): string => $params === [] ? $text : vsprintf($text, $params));
 		$sync = new SyncService($boardMaps, $itemMaps, $userMaps, $deck, $github,
 			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class), $this->createMock(LoggerInterface::class), $l10n, $this->createMock(ILockingProvider::class));
-		$link->setDeckHash($sync->hashDeck($cardOld));
+		$link->setDeckHash(SyncState::hashDeck($cardOld));
 
 		$first = $sync->syncBoard($map);
 		$second = $sync->syncBoard($map);

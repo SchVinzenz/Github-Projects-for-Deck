@@ -12,6 +12,7 @@ use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
 use OCA\DeckGithubSync\Service\SyncService;
+use OCA\DeckGithubSync\Service\SyncState;
 use OCP\IL10N;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -24,7 +25,6 @@ class SyncHashTest extends TestCase {
 	private const HASH_COLUMN_LENGTH = 64;
 
 	public function testDeckAndGithubHashesFitDatabaseColumns(): void {
-		$sync = $this->syncService($this->createMock(DeckService::class));
 		$card = [
 			'id' => 20, 'title' => 'A card', 'description' => 'Body', 'stackId' => 30,
 			'duedate' => '2026-10-01', 'startdate' => '2026-09-20', 'done' => false,
@@ -42,23 +42,23 @@ class SyncHashTest extends TestCase {
 			]],
 		];
 
-		$deckHash = $sync->hashDeck($card);
-		$githubHash = $sync->hashGithub($item);
+		$deckHash = SyncState::hashDeck($card);
+		$githubHash = SyncState::hashGithub($item);
 
 		$this->assertSame(self::HASH_COLUMN_LENGTH, strlen($deckHash));
 		$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $deckHash);
 		$this->assertSame(self::HASH_COLUMN_LENGTH, strlen($githubHash));
 		$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $githubHash);
-		$this->assertSame($deckHash, $sync->hashDeck($card));
-		$this->assertSame($githubHash, $sync->hashGithub($item));
+		$this->assertSame($deckHash, SyncState::hashDeck($card));
+		$this->assertSame($githubHash, SyncState::hashGithub($item));
 
 		$changedCard = $card;
 		$changedCard['title'] = 'Renamed card';
-		$this->assertNotSame($deckHash, $sync->hashDeck($changedCard));
+		$this->assertNotSame($deckHash, SyncState::hashDeck($changedCard));
 
 		$changedItem = $item;
 		$changedItem['content']['title'] = 'Renamed issue';
-		$this->assertNotSame($githubHash, $sync->hashGithub($changedItem));
+		$this->assertNotSame($githubHash, SyncState::hashGithub($changedItem));
 	}
 
 	public function testCommentHashFitsSyncHashColumn(): void {
@@ -126,7 +126,7 @@ class SyncHashTest extends TestCase {
 		$sync = new SyncService($maps, $items, $users, $deck, $github,
 			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class),
 			$this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
-		$link->setDeckHash($sync->hashDeck($card));
+		$link->setDeckHash(SyncState::hashDeck($card));
 
 		$result = $sync->syncBoard($map);
 

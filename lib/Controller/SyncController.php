@@ -30,6 +30,24 @@ class SyncController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	public function preview(int $id): DataResponse {
+		try {
+			$map = $this->sync->findMap($id, $this->userId ?? '');
+		} catch (\Exception) {
+			return new DataResponse(['error' => 'Not found'], Http::STATUS_NOT_FOUND);
+		}
+		if ($map->getCooldownUntil() > time()) {
+			return new DataResponse(['retryAt' => $map->getCooldownUntil()], 429);
+		}
+		try {
+			return new DataResponse($this->sync->preview($map));
+		} catch (\Throwable $e) {
+			$this->logger->warning('Preview failed', ['map' => $id, 'exception' => $e]);
+			return new DataResponse(['error' => 'Preview failed.'], Http::STATUS_BAD_GATEWAY);
+		}
+	}
+
+	#[NoAdminRequired]
 	public function trigger(int $id): DataResponse {
 		try {
 			$map = $this->sync->findMap($id, $this->userId ?? '');
@@ -37,7 +55,8 @@ class SyncController extends Controller {
 			return new DataResponse(['error' => 'Not found'], Http::STATUS_NOT_FOUND);
 		}
 		try {
-			return new DataResponse($this->sync->syncBoard($map));
+			$result = $this->sync->syncBoard($map);
+			return new DataResponse($result + ['history' => $this->sync->history($map)]);
 		} catch (LockedException) {
 			return new DataResponse(['busy' => true], Http::STATUS_ACCEPTED);
 		} catch (\Throwable $e) {

@@ -6,9 +6,9 @@ Basis: `/index.php/apps/deckgithubsync`, Auth: Nextcloud-Session (+ CSRF).
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| GET | `/api/v1/mappings` | Eigene Mappings listen |
+| GET | `/api/v1/mappings` | Eigene Mappings mit `conflictPolicy` und `history` (maximal zehn Läufe) listen |
 | POST | `/api/v1/mappings` | Anlegen (`deckBoardId`, `githubOwner`, `githubNumber`, `direction`, `fieldConfig`, `githubRepository?`) – löst Project-ID + Feld-IDs auf |
-| PUT | `/api/v1/mappings/{id}` | Richtung, Feldconfig, `dateFieldId`, `githubRepository` ändern |
+| PUT | `/api/v1/mappings/{id}` | Richtung, Feldconfig (optional `fieldConfig._conflict` mit `newest`, `deck` oder `github`), `dateFieldId`, `githubRepository` ändern |
 | GET | `/api/v1/mappings/{id}/date-fields` | Verfügbare GitHub-Datumsfelder für das Mapping |
 | DELETE | `/api/v1/mappings/{id}` | Löschen |
 | PUT | `/api/v1/mappings/{id}/users` | Nutzer-Mapping setzen (`users: [{githubLogin, deckUid}]`) |
@@ -28,7 +28,8 @@ Basis: `/index.php/apps/deckgithubsync`, Auth: Nextcloud-Session (+ CSRF).
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| POST | `/api/v1/sync/{id}` | Mapping sofort syncen, gibt Statistik (`deck_to_github`, `github_to_deck`, `errors`, `warnings`) zurück |
+| POST | `/api/v1/sync/{id}/preview` | Vorschau ohne Schreibzugriff auf Deck oder GitHub. Gibt `changes` mit `action`, `title` und optional `conflict` zurück. Bei aktivem Cooldown HTTP 429 mit `retryAt`. |
+| POST | `/api/v1/sync/{id}` | Mapping sofort syncen, gibt Statistik (`deck_to_github`, `github_to_deck`, `errors`, `warnings`, `history`) zurück |
 | GET | `/api/v1/sync/{id}/status` | `lastSync`, Richtung |
 
 ## Admin
