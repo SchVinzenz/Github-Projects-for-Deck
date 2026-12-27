@@ -424,7 +424,13 @@ export default {
 				this.previews[m.id] = data.changes
 			} catch (e) {
 				if (e.response?.data?.retryAt) m.cooldownUntil = e.response.data.retryAt
-				this.error = tr('Preview failed.')
+				if (e.response?.data?.busy) {
+					this.error = tr('Synchronization is already running. Check the result shortly.')
+				} else if (e.response?.status === 429) {
+					this.error = tr('Too many requests. Please try again later.')
+				} else {
+					this.error = tr('Preview failed.')
+				}
 			} finally {
 				this.previewing[m.id] = false
 			}

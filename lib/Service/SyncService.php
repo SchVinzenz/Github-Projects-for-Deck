@@ -911,7 +911,17 @@ class SyncService {
 	}
 
 	public function preview(BoardMap $map): array {
-		return (new SyncPreview($this->deck, $this->github, $this->itemMaps))->build($map);
+		$lockPath = 'deckgithubsync:map:' . $map->getId();
+		$this->locks->acquireLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
+		try {
+			return (new SyncPreview($this->deck, $this->github, $this->itemMaps))->build($map);
+		} catch (GithubRateLimitException $e) {
+			$map->setCooldownUntil($e->getRetryAt());
+			$this->boardMaps->update($map);
+			throw $e;
+		} finally {
+			$this->locks->releaseLock($lockPath, ILockingProvider::LOCK_EXCLUSIVE);
+		}
 	}
 
 	public function findMap(int $id, string $userId): BoardMap {

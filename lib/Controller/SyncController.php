@@ -13,6 +13,7 @@ use OCA\DeckGithubSync\Service\GithubRateLimitException;
 use OCA\DeckGithubSync\Service\SyncService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
@@ -31,6 +32,7 @@ class SyncController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[UserRateLimit(limit: 5, period: 300)]
 	public function preview(int $id): DataResponse {
 		try {
 			$map = $this->sync->findMap($id, $this->userId ?? '');
@@ -42,6 +44,8 @@ class SyncController extends Controller {
 		}
 		try {
 			return new DataResponse($this->sync->preview($map));
+		} catch (LockedException) {
+			return new DataResponse(['busy' => true], Http::STATUS_CONFLICT);
 		} catch (GithubRateLimitException $e) {
 			return new DataResponse(['retryAt' => $e->getRetryAt()], 429);
 		} catch (\Throwable $e) {

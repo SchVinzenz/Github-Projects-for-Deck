@@ -39,6 +39,30 @@ class RateLimitTest extends TestCase {
 		$this->assertLessThanOrEqual(time() + 121, $retryAt);
 	}
 
+	public function testPreviewSavesCooldownAndReleasesSharedLock(): void {
+		$map = new BoardMap();
+		$map->setId(1);
+		$retryAt = time() + 300;
+		$github = $this->createMock(GithubProjectService::class);
+		$github->method('getFields')->willThrowException(new GithubRateLimitException($retryAt));
+		$maps = $this->createMock(BoardMapMapper::class);
+		$maps->expects($this->once())->method('update')->with($map);
+		$locks = $this->createMock(ILockingProvider::class);
+		$locks->expects($this->once())->method('acquireLock')->with('deckgithubsync:map:1', ILockingProvider::LOCK_EXCLUSIVE);
+		$locks->expects($this->once())->method('releaseLock')->with('deckgithubsync:map:1', ILockingProvider::LOCK_EXCLUSIVE);
+		$sync = new SyncService($maps, $this->createStub(ItemMapMapper::class), $this->createStub(UserMapMapper::class),
+			$this->createStub(DeckService::class), $github, $this->createStub(IUserManager::class),
+			$this->createStub(IUserSession::class), $this->createStub(LoggerInterface::class), $this->createStub(IL10N::class), $locks);
+
+		try {
+			$sync->preview($map);
+			$this->fail('Expected rate limit');
+		} catch (GithubRateLimitException $e) {
+			$this->assertSame($retryAt, $map->getCooldownUntil());
+			$this->assertSame(0, $map->getLastSync());
+		}
+	}
+
 	public function testRateLimitPutsMappingInCooldown(): void {
 		$map = new BoardMap();
 		$map->setId(1);

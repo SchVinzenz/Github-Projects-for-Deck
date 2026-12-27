@@ -28,7 +28,7 @@ Basis: `/index.php/apps/deckgithubsync`, Auth: Nextcloud-Session (+ CSRF).
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
-| POST | `/api/v1/sync/{id}/preview` | Vorschau ohne Schreibzugriff auf Deck oder GitHub. Gibt `changes` mit `action`, `title` und optional `conflict` zurück. Bei aktivem Cooldown HTTP 429 mit `retryAt`. |
+| POST | `/api/v1/sync/{id}/preview` | Vorschau ohne Schreibzugriff auf Deck oder GitHub. Gibt `changes` mit `action`, `title` und optional `conflict` zurück. Maximal fünf Aufrufe je Nutzer in fünf Minuten. HTTP 409 bei belegtem Mapping, HTTP 429 bei Überschreitung des Limits oder GitHub-Wartezeit (mit `retryAt`). |
 | POST | `/api/v1/sync/{id}` | Mapping sofort syncen, gibt Statistik (`deck_to_github`, `github_to_deck`, `errors`, `warnings`, `history`) zurück |
 | GET | `/api/v1/sync/{id}/status` | `lastSync`, Richtung |
 

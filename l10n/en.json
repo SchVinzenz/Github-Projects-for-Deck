@@ -170,7 +170,8 @@
     "If both sides changed": "If both sides changed",
     "Use newer version": "Use newer version",
     "Prefer Deck": "Prefer Deck",
-    "Prefer GitHub": "Prefer GitHub"
+    "Prefer GitHub": "Prefer GitHub",
+    "Too many requests. Please try again later.": "Too many requests. Please try again later."
   },
   "pluralForm": "nplurals=2; plural=(n != 1);"
 }

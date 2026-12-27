@@ -170,7 +170,8 @@
     "If both sides changed": "Bei Änderungen auf beiden Seiten",
     "Use newer version": "Neuere Version verwenden",
     "Prefer Deck": "Deck bevorzugen",
-    "Prefer GitHub": "GitHub bevorzugen"
+    "Prefer GitHub": "GitHub bevorzugen",
+    "Too many requests. Please try again later.": "Zu viele Anfragen. Bitte versuche es später erneut."
   },
   "pluralForm": "nplurals=2; plural=(n != 1);"
 }
