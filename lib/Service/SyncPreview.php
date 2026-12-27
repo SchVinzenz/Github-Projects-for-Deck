@@ -40,16 +40,17 @@ final class SyncPreview {
 		$changes = [];
 		$stackNames = array_column($stacks, 'title');
 		$options = array_keys($fields['options'] ?? []);
+		$compare = static fn ($a, $b): int => mb_strtolower((string)$a) <=> mb_strtolower((string)$b);
 		if ($pull && $stackNames === [] && $options === []) {
 			$changes[] = ['action' => 'stack', 'title' => 'Todo'];
 		}
 		if ($pull) {
-			foreach (array_udiff($options, $stackNames, 'strcasecmp') as $title) {
+			foreach (array_udiff($options, $stackNames, $compare) as $title) {
 				$changes[] = ['action' => 'stack', 'title' => $title];
 			}
 		}
 		if ($push && !empty($fields['statusFieldId'])) {
-			foreach (array_udiff($stackNames, $options, 'strcasecmp') as $title) {
+			foreach (array_udiff($stackNames, $options, $compare) as $title) {
 				$changes[] = ['action' => 'option', 'title' => $title];
 			}
 		}

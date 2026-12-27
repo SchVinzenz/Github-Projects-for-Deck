@@ -12,9 +12,12 @@ Deck (Board/Stack/Card)  <--DeckService-->  SyncService  <--GithubProjectService
 | `Service/DeckService` | Deck-2.x-API (`Board/Stack/Card/Label/AssignmentService`, `Card/LabelMapper`), User-Kontext via `setUserId` + Session |
 | `Service/GithubClientService` | Auth: GitHub-App-JWT → Installation-Token, OAuth-Code/Refresh-Flow, Token-Validierung; GraphQL (fail-loud) + REST |
 | `Service/SyncService` | Bidirektionaler Sync pro Mapping: Richtung pro Board + pro Feld, Last-Write-Wins via Zeitstempel, getrennte Deck-/GitHub-Hashes, Titel-Dedup, PRs read-only |
+| `Service/SyncState` | Vergleicht gespeicherte Zustände und bestimmt die Konfliktentscheidung für Vorschau und Sync |
+| `Service/SyncPreview` | Liest Karten, Statusoptionen und alle Projektseiten für eine Vorschau auf Eintragsebene |
+| `Service/SyncHistory` | Speichert pro Nutzer und Mapping bis zu zehn Zusammenfassungen unter `history_<id>` |
 | `Controller/OAuthController` | GitHub-Login-Flow (state-gesichert, Token + Login werden pro Nutzer gespeichert) |
 | `Controller/SettingsController` | Mappings-CRUD, User-Mapping, Boards-Liste, Token-Status/Set/Unset, Admin-Config |
-| `Controller/SyncController` | Manueller Sync-Trigger + Status |
+| `Controller/SyncController` | Vorschau, manueller Sync und Status |
 | `Controller/WebhookController` | Öffentlicher GitHub-Webhook (HMAC, Bot-Filter, `deleted`/`archived`/`restored`-Events werden direkt angewendet, sonst Routing per `project_node_id` → Mapping wird fällig gestellt) |
 | `BackgroundJob/SyncJob` | Regelmäßiger Cron-Abgleich (TimedJob, Intervall aus Config, min. 300 s) |
 | `Listener/DeckChangeListener`, `Service/SyncQueueService`, `BackgroundJob/EventSyncJob` | Deck-Ereignisse und GitHub-Webhooks bündeln pro Mapping einen verzögerten Job; ein dedizierter Worker kann ihn binnen Sekunden abarbeiten |
@@ -38,8 +41,9 @@ Deck (Board/Stack/Card)  <--DeckService-->  SyncService  <--GithubProjectService
 - **Optionale Felder best-effort**: Labels, Assignees, Kommentare sowie
   Schema-Anpassungen (Datumsfelder, Status-Optionen) erzeugen bei Fehlern
   Warnungen statt Abbrüche; Titel/Status/Daten bleiben hart.
-- **Last-Write-Wins**: Bei beidseitig geänderten Items gewinnt die neuere
-  Seite (`lastModified` vs. `updatedAt`).
+- **Konflikte**: Bei Änderungen auf beiden Seiten entscheidet standardmäßig
+  der Zeitstempel (`lastModified` und `updatedAt`). Die Einstellung
+  `fieldConfig._conflict` kann Deck oder GitHub den Vorrang geben.
 - **Loop-Schutz**: Getrennte Hashes über die gemappten Felder pro Seite + Bot-Filter im Webhook.
 - **Status**: Deck-Stack ↔ Status-Option (per **ID**, nicht Name).
 - **Fälligkeit/Start**: Deck-Daten ↔ Datumsfelder (per Name erkannt, Fallback:

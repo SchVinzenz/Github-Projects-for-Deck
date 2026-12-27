@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\DeckGithubSync\Controller;
 
+use OCA\DeckGithubSync\Service\GithubRateLimitException;
 use OCA\DeckGithubSync\Service\SyncService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -41,6 +42,8 @@ class SyncController extends Controller {
 		}
 		try {
 			return new DataResponse($this->sync->preview($map));
+		} catch (GithubRateLimitException $e) {
+			return new DataResponse(['retryAt' => $e->getRetryAt()], 429);
 		} catch (\Throwable $e) {
 			$this->logger->warning('Preview failed', ['map' => $id, 'exception' => $e]);
 			return new DataResponse(['error' => 'Preview failed.'], Http::STATUS_BAD_GATEWAY);

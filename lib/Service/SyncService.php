@@ -394,6 +394,7 @@ class SyncService {
 							$stats['deck_to_github']++;
 							continue;
 						}
+						// Never apply the stale remote snapshot after deciding the winner.
 						$skipGithubItems[$gItem['id']] = true;
 						if ($allowToDeck && $allowToGithub && SyncState::winner($map, $existing, $card, $gItem) === 'github') {
 							$pulled = $this->pullGithubToDeck($map, $userId, $card, $gItem, $fieldMap, $stackByTitle, $dateFieldId, $userMap, $statusFieldId, $startFieldId);
@@ -409,6 +410,11 @@ class SyncService {
 						$this->pushDeckToGithub($map, $userId, $card, $gItem, $fieldMap, $statusFieldId, $options, $stackById, $dateFieldId, $userMap, $startFieldId);
 						$existing->setDeckHash($hash);
 						$this->itemMaps->update($existing);
+						// Issue comments are independent of the card's conflict policy.
+						if ($allowToDeck && ($gItem['content']['__typename'] ?? '') === 'Issue'
+							&& $this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_DECK)) {
+							$this->bestEffort(fn () => $this->pullMissingComments($userId, (int)$card['id'], $gItem), 'comments GitHub→Deck');
+						}
 					} else {
 						// Duplicate protection: adopt untracked GitHub item with same title
 						$matchId = $untrackedGhByTitle[SyncState::normTitle($card['title'])] ?? null;
