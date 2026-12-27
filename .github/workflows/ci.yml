@@ -133,6 +133,23 @@ jobs:
             exit 1
           fi
 
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=low
+
   archive:
     name: Archive check
     runs-on: ubuntu-latest
