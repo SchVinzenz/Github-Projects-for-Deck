@@ -45,11 +45,27 @@ class DeckService {
 		if ($user !== null && $this->userSession->getUser()?->getUID() !== $userId) {
 			$this->userSession->setUser($user);
 		}
+		$this->bindDeckUser($userId);
 		$boardService = Server::get('OCA\Deck\Service\BoardService');
 		if (method_exists($boardService, 'setUserId')) {
 			$boardService->setUserId($userId);
 		}
 		return $boardService;
+	}
+
+	/**
+	 * Deck injects the current user id into its services when it builds them.
+	 * In background jobs and webhook requests Deck's app container can already
+	 * have cached null (for example after another Deck cron job ran earlier in
+	 * the same process), and IUserSession::setUser() does not update that value.
+	 * Rebind it before this sync run resolves any Deck service so CardService
+	 * and friends run as the configured mapping user.
+	 */
+	private function bindDeckUser(string $userId): void {
+		$container = \OC::$server->getAppContainerForService('OCA\Deck\Service\BoardService');
+		if ($container !== null) {
+			$container->registerService('userId', static fn (): string => $userId);
+		}
 	}
 
 	/**
@@ -186,12 +202,8 @@ class DeckService {
 
 	public function moveCard(string $userId, int $cardId, int $targetStackId): void {
 		$this->boardService($userId);
-		$current = $this->findCard($cardId);
 		$this->updateCard($userId, $cardId, [
 			'stackId' => $targetStackId,
-			'title' => $current->getTitle(),
-			'description' => $current->getDescription(),
-			'duedate' => $this->dateOrNull($current->getDuedate()),
 			'order' => 999,
 		]);
 	}

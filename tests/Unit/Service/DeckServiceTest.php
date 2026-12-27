@@ -119,8 +119,8 @@ class DeckServiceTest extends TestCase {
 			type: 'plain',
 		);
 		$cardMapper = $this->createMock(CardMapperStub::class);
-		// updateCard, setDone, and moveCard (which calls findCard twice).
-		$cardMapper->expects($this->exactly(4))->method('find')->with(20)->willReturn($current);
+		// One lookup each for updateCard, setDone and moveCard.
+		$cardMapper->expects($this->exactly(3))->method('find')->with(20)->willReturn($current);
 		$cardService = $this->createMock(CardServiceStub::class);
 		$cardService->method('find')->willReturnCallback(static function () use (&$findCalls): mixed {
 			$findCalls++;
