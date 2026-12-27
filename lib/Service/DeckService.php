@@ -19,10 +19,10 @@ use Psr\Log\LoggerInterface;
  * Access Deck via internal services when installed, otherwise throw.
  *
  * Targets Deck 2.x (BoardService::find($boardId), StackService::findAll($boardId),
- * CardService::find($cardId), LabelMapper::findAll($boardId)). The Deck user
- * context is set via BoardService::setUserId(), which propagates to the shared
- * PermissionService. Full card payloads are sent on update() because Deck
- * clears omitted fields.
+ * CardMapper::find($cardId), AssignmentMapper::findAll($cardId),
+ * LabelMapper::findAll($boardId)). The Deck user context is set via
+ * BoardService::setUserId(), which propagates to the shared PermissionService.
+ * Full card payloads are sent on update() because Deck clears omitted fields.
  */
 class DeckService {
 	public function __construct(
@@ -45,11 +45,41 @@ class DeckService {
 		if ($user !== null && $this->userSession->getUser()?->getUID() !== $userId) {
 			$this->userSession->setUser($user);
 		}
+		$this->bindDeckUser($userId);
 		$boardService = Server::get('OCA\Deck\Service\BoardService');
 		if (method_exists($boardService, 'setUserId')) {
 			$boardService->setUserId($userId);
 		}
 		return $boardService;
+	}
+
+	/**
+	 * Deck injects the current user id into its services when it builds them.
+	 * In background jobs and webhook requests Deck's app container can already
+	 * have cached null (for example after another Deck cron job ran earlier in
+	 * the same process), and IUserSession::setUser() does not update that value.
+	 * Rebind it before this sync run resolves any Deck service so CardService
+	 * and friends run as the configured mapping user.
+	 */
+	private function bindDeckUser(string $userId): void {
+		$container = \OC::$server->getAppContainerForService('OCA\Deck\Service\BoardService');
+		if ($container !== null) {
+			$container->registerService('userId', static fn (): string => $userId);
+		}
+	}
+
+	/**
+	 * Load a card without attachments. CardService::find() always enriches
+	 * attachments via FilesAppService, whose user id is injected at construction
+	 * and is null in cron/background jobs (TypeError in DeckShareProvider).
+	 * CardMapper::find() already includes labels; the sync needs no attachments.
+	 * Mutating CardService methods still enforce Deck permissions; the card list
+	 * is already read through CardMapper in getCards().
+	 *
+	 * @return \OCA\Deck\Db\Card
+	 */
+	private function findCard(int $cardId): mixed {
+		return Server::get('OCA\Deck\Db\CardMapper')->find($cardId);
 	}
 
 	/** @return array<int, array{id:int,title:string}> */
@@ -144,7 +174,7 @@ class DeckService {
 	public function updateCard(string $userId, int $cardId, array $patch): void {
 		$this->boardService($userId);
 		$cardService = Server::get('OCA\Deck\Service\CardService');
-		$current = $cardService->find($cardId);
+		$current = $this->findCard($cardId);
 		$cardService->update(
 			$cardId,
 			$patch['title'] ?? $current->getTitle(),
@@ -164,7 +194,7 @@ class DeckService {
 	public function setDone(string $userId, int $cardId, bool $done): void {
 		$this->boardService($userId);
 		$service = Server::get('OCA\Deck\Service\CardService');
-		$current = $service->find($cardId)->getDone() !== null;
+		$current = $this->findCard($cardId)->getDone() !== null;
 		if ($current !== $done) {
 			$done ? $service->done($cardId) : $service->undone($cardId);
 		}
@@ -172,13 +202,8 @@ class DeckService {
 
 	public function moveCard(string $userId, int $cardId, int $targetStackId): void {
 		$this->boardService($userId);
-		$cardService = Server::get('OCA\Deck\Service\CardService');
-		$current = $cardService->find($cardId);
 		$this->updateCard($userId, $cardId, [
 			'stackId' => $targetStackId,
-			'title' => $current->getTitle(),
-			'description' => $current->getDescription(),
-			'duedate' => $this->dateOrNull($current->getDuedate()),
 			'order' => 999,
 		]);
 	}
@@ -215,7 +240,7 @@ class DeckService {
 			$cardService = Server::get('OCA\Deck\Service\CardService');
 			$wanted = array_fill_keys(array_map('mb_strtolower', $titles), true);
 			if ($replace) {
-				foreach ($cardService->find($cardId)->getLabels() ?? [] as $current) {
+				foreach ($this->findCard($cardId)->getLabels() ?? [] as $current) {
 					if (!isset($wanted[mb_strtolower($current->getTitle())])) {
 						$cardService->removeLabel($cardId, $current->getId());
 					}
@@ -247,11 +272,11 @@ class DeckService {
 		try {
 			$this->boardService($userId);
 			$assignmentService = Server::get('OCA\Deck\Service\AssignmentService');
-			$cardService = Server::get('OCA\Deck\Service\CardService');
+			$assignmentMapper = Server::get('OCA\Deck\Db\AssignmentMapper');
 			$wanted = array_fill_keys($deckUserIds, true);
 			$managed = array_fill_keys($managedUserIds, true);
 			$current = [];
-			foreach ($cardService->find($cardId)->getAssignedUsers() ?? [] as $assignment) {
+			foreach ($assignmentMapper->findAll($cardId) as $assignment) {
 				$uid = is_array($assignment) ? ($assignment['participant'] ?? '') : $assignment->getParticipant();
 				if ($uid === '') {
 					continue;
