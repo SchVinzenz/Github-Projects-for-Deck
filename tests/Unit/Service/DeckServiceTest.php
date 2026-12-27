@@ -14,7 +14,7 @@ use Psr\Log\LoggerInterface;
 class DeckServiceTest extends TestCase {
 	public static function setUpBeforeClass(): void {
 		parent::setUpBeforeClass();
-		// Deck is not installed in the unit test environment. DeckService only
+		// Deck may be absent in CI. DeckService only
 		// checks that BoardService exists before resolving the mocked services.
 		if (!class_exists('OCA\\Deck\\Service\\BoardService')) {
 			eval('namespace OCA\\Deck\\Service; class BoardService {}');
@@ -268,7 +268,9 @@ class DeckServiceTest extends TestCase {
 	/** @param array<string, object> $services */
 	private function registerDeckServices(array $services): void {
 		foreach ($services as $name => $service) {
-			\OC::$server->registerService($name, static fn () => $service);
+			// Nextcloud resolves installed apps through their own container first.
+			$container = \OC::$server->getAppContainerForService($name) ?? \OC::$server;
+			$container->registerService($name, static fn () => $service);
 		}
 	}
 

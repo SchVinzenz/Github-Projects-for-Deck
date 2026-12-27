@@ -18,6 +18,7 @@ use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubClientService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http;
@@ -56,9 +57,13 @@ class SettingsController extends Controller {
 	public function mappingDateFields(int $id): DataResponse {
 		try {
 			$map = $this->maps->findById($id);
-			if ($map->getUserId() !== $this->userId) {
-				return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
-			}
+		} catch (DoesNotExistException) {
+			return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
+		}
+		if ($map->getUserId() !== $this->userId) {
+			return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
+		}
+		try {
 			$fields = $this->projects->getFields($this->userId ?? '', $map->getGithubProjectId());
 			return new DataResponse(array_values(array_map(
 				static fn (array $f): array => ['id' => $f['id'], 'name' => $f['name']],

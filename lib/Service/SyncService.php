@@ -50,6 +50,9 @@ class SyncService {
 	/** Non-critical sync problems collected during a run (best-effort fields). */
 	private array $warnings = [];
 
+	/** @var array<int, string> Snapshots successfully checked against GitHub in this run. */
+	private array $sentCommentHashes = [];
+
 	/** True when field IDs were (re)assigned this run: hashes may be stale. */
 	private bool $schemaChanged = false;
 
@@ -119,6 +122,7 @@ class SyncService {
 		$userId = $map->getUserId();
 		$stats = ['deck_to_github' => 0, 'github_to_deck' => 0, 'errors' => [], 'warnings' => []];
 		$this->warnings = [];
+		$this->sentCommentHashes = [];
 		$this->schemaChanged = false;
 		$this->hasEstablishedLinks = false;
 		try {
@@ -578,7 +582,7 @@ class SyncService {
 		}
 
 		if ($stats['errors'] === []) {
-			$this->saveCommentHashes($links, $deckCards, $fieldMap, $allowToGithub);
+			$this->saveCommentHashes($links);
 			$map->setLastSync(time());
 			$map->setCooldownUntil(0);
 		}
@@ -602,29 +606,22 @@ class SyncService {
 			}
 			if ($allowToGithub && $link->getContentType() === 'Issue'
 				&& $this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_GITHUB)
-				&& $link->getSyncHash() !== $this->commentHash((int)$card['id'])) {
+				&& $link->getSyncHash() !== $this->commentHash($this->deck->getComments((int)$card['id']))) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	private function commentHash(int $cardId): string {
+	private function commentHash(array $comments): string {
 		// sync_hash is varchar(64): 'comments:' (9) + 54 hex chars = 63. The full sha256 (64) overflowed it.
-		return 'comments:' . substr(hash('sha256', json_encode($this->deck->getComments($cardId)) ?: '[]'), 0, 54);
+		return 'comments:' . substr(hash('sha256', json_encode($comments) ?: '[]'), 0, 54);
 	}
 
-	private function saveCommentHashes(array $links, array $deckCards, array $fieldMap, bool $allowToGithub): void {
-		if (!$allowToGithub || !$this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_GITHUB)) {
-			return;
-		}
-		$cardIds = array_fill_keys(array_column($deckCards, 'id'), true);
+	private function saveCommentHashes(array $links): void {
 		foreach ($links as $link) {
-			if ($link->getContentType() !== 'Issue' || !isset($cardIds[$link->getDeckCardId()]) || $link->getSyncHash() === 'pending_draft') {
-				continue;
-			}
-			$hash = $this->commentHash($link->getDeckCardId());
-			if ($link->getSyncHash() !== $hash) {
+			$hash = $this->sentCommentHashes[$link->getDeckCardId()] ?? null;
+			if ($hash !== null && $link->getSyncHash() !== 'pending_draft' && $link->getSyncHash() !== $hash) {
 				$link->setSyncHash($hash);
 				$this->itemMaps->update($link);
 			}
@@ -767,8 +764,10 @@ class SyncService {
 	}
 
 	private function pushMissingComments(string $userId, array $card, string $repo, int $number): void {
-		$deckComments = $this->deck->getComments((int)$card['id']);
+		$cardId = (int)$card['id'];
+		$deckComments = $this->deck->getComments($cardId);
 		if ($deckComments === []) {
+			$this->sentCommentHashes[$cardId] = $this->commentHash([]);
 			return;
 		}
 		$ghComments = $this->github->getIssueComments($userId, $repo, $number);
@@ -777,10 +776,14 @@ class SyncService {
 			if (str_starts_with($msg, '[GitHub ') || str_starts_with($msg, '[Deck] ')) {
 				continue;
 			}
-			if (!in_array('[Deck] ' . trim($msg), $ghBodies, true)) {
-				$this->github->addIssueComment($userId, $repo, $number, '[Deck] ' . $msg);
+			$body = '[Deck] ' . trim($msg);
+			if (!in_array($body, $ghBodies, true)) {
+				$this->github->addIssueComment($userId, $repo, $number, $body);
+				$ghBodies[] = $body;
 			}
 		}
+		// A failure or a comment added during the upload must trigger a retry.
+		$this->sentCommentHashes[$cardId] = $this->commentHash($deckComments);
 	}
 
 	/** Last-write-wins: newer side wins per item, decided by updatedAt/lastModified. */

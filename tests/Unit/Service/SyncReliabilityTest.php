@@ -355,7 +355,7 @@ class SyncReliabilityTest extends TestCase {
 		$this->assertSame(0, $result['github_to_deck']);
 	}
 
-	public function testCommentFailureOnUnchangedCardIsOnlyAWarning(): void {
+	public function testCommentFailureWarnsAndRetriesOnNextSync(): void {
 		$map = new BoardMap();
 		$map->setId(1);
 		$map->setUserId('alice');
@@ -377,7 +377,7 @@ class SyncReliabilityTest extends TestCase {
 		$link->setContentType('Issue');
 
 		$maps = $this->createMock(BoardMapMapper::class);
-		$maps->expects($this->once())->method('update')->with($map);
+		$maps->expects($this->exactly(2))->method('update')->with($map);
 		$items = $this->createMock(ItemMapMapper::class);
 		$items->method('findByMap')->with(1)->willReturn([$link]);
 		$items->expects($this->once())->method('update')->with($link);
@@ -394,7 +394,7 @@ class SyncReliabilityTest extends TestCase {
 		]);
 		$github->method('ensureDateFields')->willReturn(['startDateFieldId' => '', 'dateFieldId' => '']);
 		$github->method('ensureStatusOptions')->willReturn([]);
-		$github->method('listItems')->willReturn(['items' => [[
+		$github->expects($this->exactly(2))->method('listItems')->with('alice', 'P1', null, null)->willReturn(['items' => [[
 			'id' => 'I1', 'updatedAt' => '2026-09-22T12:00:00Z',
 			'content' => [
 				'__typename' => 'Issue', 'id' => 'ISSUE1', 'number' => 7,
@@ -404,8 +404,14 @@ class SyncReliabilityTest extends TestCase {
 			],
 			'fieldValues' => ['nodes' => []],
 		]], 'hasNext' => false, 'cursor' => null]);
-		$github->method('getIssueComments')->willThrowException(new \RuntimeException('comments api down'));
-		$github->expects($this->never())->method('addIssueComment');
+		$attempt = 0;
+		$github->method('getIssueComments')->willReturnCallback(static function () use (&$attempt): array {
+			if (++$attempt === 1) {
+				throw new \RuntimeException('comments api down');
+			}
+			return [];
+		});
+		$github->expects($this->once())->method('addIssueComment')->with('alice', 'org/repo', 7, '[Deck] Deck comment');
 		$sync = new SyncService($maps, $items, $users, $deck, $github,
 			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class),
 			$this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
@@ -416,6 +422,12 @@ class SyncReliabilityTest extends TestCase {
 		$this->assertSame([], $result['errors']);
 		$this->assertNotSame([], $result['warnings']);
 		$this->assertSame(0, $result['deck_to_github']);
+		$this->assertSame('', $link->getSyncHash());
+
+		$retry = $sync->syncBoard($map);
+		$this->assertSame([], $retry['errors']);
+		$this->assertSame([], $retry['warnings']);
+		$this->assertStringStartsWith('comments:', $link->getSyncHash());
 	}
 
 	public function testFailedLabelSyncIsNotRecordedInNewCardDeckHash(): void {

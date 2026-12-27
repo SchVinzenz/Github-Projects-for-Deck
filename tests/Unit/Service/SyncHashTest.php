@@ -63,11 +63,9 @@ class SyncHashTest extends TestCase {
 
 	public function testCommentHashFitsSyncHashColumn(): void {
 		$comments = ['First comment', 'Second comment'];
-		$deck = $this->createMock(DeckService::class);
-		$deck->method('getComments')->with(20)->willReturn($comments);
-		$sync = $this->syncService($deck);
+		$sync = $this->syncService($this->createStub(DeckService::class));
 
-		$hash = (new \ReflectionMethod(SyncService::class, 'commentHash'))->invoke($sync, 20);
+		$hash = (new \ReflectionMethod(SyncService::class, 'commentHash'))->invoke($sync, $comments);
 
 		$this->assertSame('comments:' . substr(hash('sha256', (string)json_encode($comments)), 0, 54), $hash);
 		$this->assertLessThanOrEqual(self::HASH_COLUMN_LENGTH, strlen($hash));
@@ -104,7 +102,7 @@ class SyncHashTest extends TestCase {
 		$deck = $this->createMock(DeckService::class);
 		$deck->method('getCards')->willReturn([$card]);
 		$deck->method('getStacks')->willReturn([['id' => 30, 'title' => 'To do']]);
-		$deck->method('getComments')->with(20)->willReturn(['Hello']);
+		$deck->method('getComments')->with(20)->willReturn(['  Hello ', 'Hello']);
 		$github = $this->createMock(GithubProjectService::class);
 		$github->method('getFields')->willReturn([
 			'fields' => [], 'statusFieldId' => 'F1', 'dateFieldId' => '',

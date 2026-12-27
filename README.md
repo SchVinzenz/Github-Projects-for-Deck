@@ -54,4 +54,14 @@ npm run build
 
 The build writes JavaScript to `js/` and CSS to `css/`, where Nextcloud expects them. Both directories are included in releases. The PHP unit tests live under `tests/Unit/` and run inside a Nextcloud server checkout: place the app at `apps/deckgithubsync`, run `composer install`, install and enable the app, then run `composer run test:unit`. GitHub Actions runs PHP lint, PHPUnit against Nextcloud 31–36, a build drift check, an npm audit check, and an archive check on pushes and pull requests.
 
+### Integration test with Deck
+
+Use a disposable Nextcloud instance with Deck and this app enabled. Run the test in a separate process from the unit tests and replace `testuser` with an existing user who can create boards.
+
+```bash
+DECK_SYNC_TEST_USER=testuser vendor/bin/phpunit tests/Integration
+```
+
+The test imports a simulated GitHub issue twice, checks the resulting Deck card and comment, then exports a reply. It uses real Deck services and rolls back the database transaction. It requires no GitHub credentials.
+
 Issues and suggestions: [GitHub Issues](https://github.com/SchVinzenz/Github-Projects-for-Deck/issues). Licensed under [AGPL-3.0-or-later](LICENSE).
