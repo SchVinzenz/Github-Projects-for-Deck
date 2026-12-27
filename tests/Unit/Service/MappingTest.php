@@ -32,6 +32,23 @@ class MappingTest extends TestCase {
 		$this->assertSame('both', $fm['description']);
 	}
 
+	public function testInvalidFieldConfigFallsBackToDefaults(): void {
+		$map = new BoardMap();
+		$map->setFieldConfig('{invalid');
+		$fields = $map->getFieldMap();
+		$this->assertCount(9, $fields);
+		$this->assertSame('both', $fields['title']);
+		$this->assertSame('both', $fields['comments']);
+	}
+
+	public function testUnknownFieldKeysAreIgnored(): void {
+		$map = new BoardMap();
+		$map->setFieldConfig('{"title":"off","unknown":"off"}');
+		$fields = $map->getFieldMap();
+		$this->assertSame('off', $fields['title']);
+		$this->assertArrayNotHasKey('unknown', $fields);
+	}
+
 	public function testStatusExtraction(): void {
 		$item = ['fieldValues' => ['nodes' => [
 			['__typename' => 'ProjectV2ItemFieldSingleSelectValue', 'name' => 'In Progress', 'field' => ['id' => 'F1', 'name' => 'Status']],
