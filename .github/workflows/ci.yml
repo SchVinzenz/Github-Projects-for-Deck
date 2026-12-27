@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-lint:
+    name: PHP lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: '8.3'
+          coverage: none
+          ini-file: development
+          ini-values: disable_functions=
+
+      - name: Lint all PHP files
+        run: find lib tests appinfo templates -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  phpunit:
+    name: PHPUnit (Nextcloud ${{ matrix.nextcloud }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nextcloud: ['31', '32', '33', '34', '35', '36']
+    steps:
+      - name: Resolve Nextcloud server ref
+        id: nextcloud
+        env:
+          NEXTCLOUD_MAJOR: ${{ matrix.nextcloud }}
+        run: |
+          ref="stable${NEXTCLOUD_MAJOR}"
+          if ! git ls-remote --exit-code --heads https://github.com/nextcloud/server.git "refs/heads/${ref}" >/dev/null 2>&1; then
+            if [ "$NEXTCLOUD_MAJOR" = "36" ]; then
+              # Nextcloud 36 is still developed on master until stable36 exists.
+              ref="master"
+            else
+              echo "::error::Branch ${ref} not found in nextcloud/server"
+              exit 1
+            fi
+          fi
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          echo "Using nextcloud/server@${ref}"
+
+      - name: Checkout Nextcloud server
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nextcloud/server
+          ref: ${{ steps.nextcloud.outputs.ref }}
+          submodules: true
+          persist-credentials: false
+
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: apps/deckgithubsync
+          persist-credentials: false
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2.41.0
+        with:
+          php-version: '8.3'
+          extensions: bz2, ctype, curl, dom, fileinfo, gd, iconv, intl, json, libxml, mbstring, openssl, pcntl, posix, session, simplexml, xmlreader, xmlwriter, zip, zlib, sqlite, pdo_sqlite
+          coverage: none
+          ini-file: development
+          ini-values: disable_functions=
+
+      - name: Install app dependencies
+        working-directory: apps/deckgithubsync
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Install Nextcloud and enable app
+        run: |
+          mkdir data
+          ./occ maintenance:install --verbose --database=sqlite --database-name=nextcloud \
+            --admin-user=admin --admin-pass=admin --no-interaction
+          ./occ app:enable --force deckgithubsync
+
+      - name: Run PHPUnit
+        working-directory: apps/deckgithubsync
+        run: composer run test:unit
+
+      - name: Show Nextcloud log
+        if: always()
+        run: if [ -f data/nextcloud.log ]; then cat data/nextcloud.log; fi
+
+  build-drift:
+    name: Build drift
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Check committed assets match the build
+        run: |
+          changed="$(git status --porcelain -- js css)"
+          if [ -n "$changed" ]; then
+            echo "::error::Committed js/ or css/ assets differ from a clean build. Run 'npm ci && npm run build' and commit the result."
+            printf '%s\n' "$changed"
+            git diff -- js css
+            exit 1
+          fi
+
+  archive:
+    name: Archive check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and validate release archive
+        run: scripts/check-archive.sh

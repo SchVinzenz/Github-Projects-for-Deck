@@ -191,22 +191,9 @@ COMMIT_CREATED=1
 git tag -a "v$VERSION" -m "Version $VERSION"
 TAG_CREATED=1
 
-info "Creating archive"
-mkdir -p dist
 ARCHIVE="dist/${APP_ID}-${VERSION}.tar.gz"
 SIGNATURE="dist/${APP_ID}-${VERSION}.signature.txt"
-git archive --format=tar --prefix="${APP_ID}/" "v$VERSION" | gzip -9 > "$ARCHIVE"
-
-listing="$(tar -tzf "$ARCHIVE")"
-[ "$(printf '%s\n' "$listing" | cut -d/ -f1 | sort -u)" = "$APP_ID" ] || die "Archive must contain only the top-level directory '$APP_ID/'."
-if printf '%s\n' "$listing" | grep -Eq '(^|/)(\.git|node_modules|dist)(/|$)'; then
-	die "Archive contains forbidden files (.git, node_modules or dist)."
-fi
-printf '%s\n' "$listing" | grep -qx "${APP_ID}/appinfo/info.xml" || die "Archive is missing appinfo/info.xml."
-printf '%s\n' "$listing" | grep -qx "${APP_ID}/LICENSE" || die "Archive is missing LICENSE."
-printf '%s\n' "$listing" | grep -q "^${APP_ID}/css/." || die "Archive is missing css files."
-printf '%s\n' "$listing" | grep -q "^${APP_ID}/js/." || die "Archive is missing js files."
-tar -xOf "$ARCHIVE" "${APP_ID}/appinfo/info.xml" | grep -q "<version>${VERSION}</version>" || die "Archive info.xml does not contain version $VERSION."
+"$ROOT/scripts/check-archive.sh" "v$VERSION"
 
 info "Signing and verifying archive"
 openssl dgst -sha512 -sign "$KEY" "$ARCHIVE" | openssl base64 -A > "$SIGNATURE"

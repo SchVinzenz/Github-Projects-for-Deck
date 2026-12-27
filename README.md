@@ -52,6 +52,6 @@ npm ci
 npm run build
 ```
 
-The build writes JavaScript to `js/` and CSS to `css/`, where Nextcloud expects them. Both directories are included in releases. The PHP unit tests live under `tests/Unit/` and run inside a Nextcloud server checkout.
+The build writes JavaScript to `js/` and CSS to `css/`, where Nextcloud expects them. Both directories are included in releases. The PHP unit tests live under `tests/Unit/` and run inside a Nextcloud server checkout: place the app at `apps/deckgithubsync`, run `composer install`, install and enable the app, then run `composer run test:unit`. GitHub Actions runs PHP lint, PHPUnit against Nextcloud 31–36, a build drift check, and an archive check on pushes and pull requests.
 
 Issues and suggestions: [GitHub Issues](https://github.com/SchVinzenz/Github-Projects-for-Deck/issues). Licensed under [AGPL-3.0-or-later](LICENSE).
