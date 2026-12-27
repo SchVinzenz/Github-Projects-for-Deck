@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 (2026-12-27)
+
+Bugfix release.
+
+- Shorten the comment hash so it fits the 64-character `sync_hash` column
+  on PostgreSQL and no longer aborts the board sync.
+
 ## 1.0.0 (2026-09-23)
 
 First stable release.
