@@ -97,9 +97,13 @@ class GithubClientService {
 	}
 
 	public function storeOAuthToken(string $userId, array $data): void {
+		$previousRefresh = $this->config->getUserValue($userId, 'deckgithubsync', 'github_refresh_token', '');
 		$this->setUserToken($userId, (string)$data['access_token']);
 		if (!empty($data['refresh_token'])) {
 			$this->config->setUserValue($userId, 'deckgithubsync', 'github_refresh_token', (string)$data['refresh_token']);
+		} elseif ($previousRefresh !== '') {
+			// Keep the old refresh token when GitHub does not rotate it.
+			$this->config->setUserValue($userId, 'deckgithubsync', 'github_refresh_token', $previousRefresh);
 		}
 		if (!empty($data['expires_in'])) {
 			$this->config->setUserValue($userId, 'deckgithubsync', 'github_token_expires_at', (string)(time() + max(1, (int)$data['expires_in'])));
@@ -230,8 +234,9 @@ class GithubClientService {
 		if (!isset($data['token'])) {
 			throw new \RuntimeException('Could not obtain installation token');
 		}
+		$expiresAt = isset($data['expires_at']) ? strtotime((string)$data['expires_at']) : false;
 		$this->config->setAppValue('deckgithubsync', $cacheKey, $data['token']);
-		$this->config->setAppValue('deckgithubsync', $cacheKey . '_exp', (string)(strtotime($data['expires_at'] ?? '+55 minutes')));
+		$this->config->setAppValue('deckgithubsync', $cacheKey . '_exp', (string)($expiresAt !== false ? $expiresAt : time() + 3300));
 		return $data['token'];
 	}
 

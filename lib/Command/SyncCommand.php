@@ -11,6 +11,7 @@ namespace OCA\DeckGithubSync\Command;
 
 use OCA\DeckGithubSync\Db\BoardMapMapper;
 use OCA\DeckGithubSync\Service\SyncService;
+use OCP\Lock\LockedException;
 use OCP\Server;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -35,13 +36,24 @@ class SyncCommand extends Command {
 				$output->writeln('<error>Mapping not found: ' . $mapId . '</error>');
 				return 1;
 			}
-			$stats = $sync->syncBoard($map);
+			try {
+				$stats = $sync->syncBoard($map);
+			} catch (LockedException $e) {
+				$output->writeln('<error>Mapping ' . $map->getId() . ' is busy: ' . $e->getMessage() . '</error>');
+				return 1;
+			}
 			$output->writeln(json_encode($stats));
 			return count($stats['errors']) > 0 ? 1 : 0;
 		}
 		$failed = false;
 		foreach ($maps->findAllDue(time() - 1) as $map) {
-			$stats = $sync->syncBoard($map);
+			try {
+				$stats = $sync->syncBoard($map);
+			} catch (\Throwable $e) {
+				$failed = true;
+				$output->writeln("<error>map {$map->getId()}: " . $e->getMessage() . '</error>');
+				continue;
+			}
 			$output->writeln("map {$map->getId()}: " . json_encode($stats));
 			$failed = $failed || $stats['errors'] !== [];
 		}

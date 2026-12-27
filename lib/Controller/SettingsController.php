@@ -335,14 +335,25 @@ class SettingsController extends Controller {
 			foreach ($this->userMaps->findByMap($id) as $old) {
 				$this->userMaps->delete($old);
 			}
+			$seen = [];
 			foreach ($users as $u) {
-				if (empty($u['githubLogin']) || empty($u['deckUid'])) {
+				if (!is_array($u)) {
 					continue;
 				}
+				$login = trim((string)($u['githubLogin'] ?? ''));
+				$uid = trim((string)($u['deckUid'] ?? ''));
+				if ($login === '' || $uid === '') {
+					continue;
+				}
+				$key = strtolower($login);
+				if (isset($seen[$key])) {
+					continue; // Skip duplicate GitHub logins to satisfy the unique index.
+				}
+				$seen[$key] = true;
 				$um = new UserMap();
 				$um->setMapId($id);
-				$um->setGithubLogin((string)$u['githubLogin']);
-				$um->setDeckUid((string)$u['deckUid']);
+				$um->setGithubLogin($login);
+				$um->setDeckUid($uid);
 				$this->userMaps->insert($um);
 			}
 			$this->db->commit();

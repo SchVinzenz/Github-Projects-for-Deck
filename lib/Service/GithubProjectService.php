@@ -30,6 +30,8 @@ class GithubProjectService {
 					if ($id !== null) {
 						return $id;
 					}
+				} catch (GithubRateLimitException $e) {
+					throw $e;
 				} catch (\Throwable $e) {
 					$failure = $e;
 				}
@@ -69,7 +71,7 @@ class GithubProjectService {
 	}
 
 	public function getRepositoryNodeId(string $userId, string $repository): string {
-		if (!preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $repository)) {
+		if (!preg_match('/^(?!\.\.?\/)[A-Za-z0-9_.-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/', $repository)) {
 			throw new \InvalidArgumentException('Invalid GitHub repository');
 		}
 		$repo = $this->client->rest($userId, 'GET', '/repos/' . $repository);

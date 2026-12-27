@@ -142,7 +142,7 @@ class SyncService {
 		$stackByTitle = [];
 		$stackById = [];
 		foreach ($stacks as $s) {
-			$stackByTitle[strtolower($s['title'])] = $s['id'];
+			$stackByTitle[mb_strtolower($s['title'])] = $s['id'];
 			$stackById[$s['id']] = $s['title'];
 		}
 		$links = $this->itemMaps->findByMap($map->getId());
@@ -227,8 +227,8 @@ class SyncService {
 					}
 				}
 				if ($allowToDeck) {
-					foreach (array_keys($fields['options']) as $statusName) {
-						$key = strtolower($statusName);
+					foreach (array_keys($fields['options'] ?? []) as $statusName) {
+						$key = mb_strtolower($statusName);
 						if (!isset($stackByTitle[$key])) {
 							try {
 								$id = $this->deck->createStack($userId, $map->getDeckBoardId(), $statusName, count($stacks) * 100);
@@ -314,7 +314,12 @@ class SyncService {
 				try {
 					$key = 'deck:' . $card['id'];
 					$existing = $known[$key] ?? null;
-					if ($existing !== null && !isset($githubItems[$existing->getGithubItemId()])) {
+					$linkedItem = $existing !== null ? ($githubItems[$existing->getGithubItemId()] ?? null) : null;
+					if ($linkedItem !== null && (!is_array($linkedItem['content'] ?? null) || ($linkedItem['content']['__typename'] ?? '') === '')) {
+						// Redacted or inaccessible content: never push into it.
+						$linkedItem = null;
+					}
+					if ($existing !== null && $linkedItem === null) {
 						if (!$incremental) {
 							$this->warnings[] = $this->l->t('Linked GitHub item is missing from the project; Deck card %s was skipped.', [$card['id']]);
 						}
@@ -322,21 +327,21 @@ class SyncService {
 					}
 					$hash = $this->hashDeck($card);
 					$staleSchema = $existing !== null && $this->schemaChanged && isset($preexisting[$key]) && ($existing->getDeckHash() ?? '') !== '';
-					if (!$staleSchema && $existing !== null && $existing->getDeckHash() === $hash && $hash !== '' && isset($githubItems[$existing->getGithubItemId()])
-						&& !($map->getGithubRepository() !== '' && ($githubItems[$existing->getGithubItemId()]['content']['__typename'] ?? '') === 'DraftIssue')) {
-						$unchangedItem = $githubItems[$existing->getGithubItemId()];
+					if (!$staleSchema && $existing !== null && $linkedItem !== null && $existing->getDeckHash() === $hash && $hash !== ''
+						&& !($map->getGithubRepository() !== '' && ($linkedItem['content']['__typename'] ?? '') === 'DraftIssue')) {
+						$unchangedItem = $linkedItem;
 						if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_GITHUB)
 							&& ($unchangedItem['content']['__typename'] ?? '') === 'Issue') {
 							$repo = GithubProjectService::repoOf($unchangedItem);
 							$number = GithubProjectService::numberOf($unchangedItem);
 							if ($repo !== null && $number !== null) {
-								$this->pushMissingComments($userId, $card, $repo, $number);
+								$this->bestEffort(fn () => $this->pushMissingComments($userId, $card, $repo, $number), 'comments Deck→GitHub');
 							}
 						}
 						continue;
 					}
-					if ($existing !== null && isset($githubItems[$existing->getGithubItemId()])) {
-						$gItem = $githubItems[$existing->getGithubItemId()];
+					if ($existing !== null && $linkedItem !== null) {
+						$gItem = $linkedItem;
 						if (($gItem['content']['__typename'] ?? '') === 'DraftIssue' && $map->getGithubRepository() !== '') {
 							$existing->setSyncHash('pending_draft');
 							$this->itemMaps->update($existing);
@@ -449,6 +454,10 @@ class SyncService {
 					continue;
 				}
 				try {
+					$content = $item['content'] ?? [];
+					if (!is_array($content) || ($content['__typename'] ?? '') === '') {
+						continue; // Redacted or inaccessible content: leave linked cards untouched.
+					}
 					$link = $known['gh:' . $itemId] ?? null;
 					if ($link !== null) {
 						$card = $this->findDeckCard($link->getDeckCardId(), $deckCards);
@@ -459,7 +468,7 @@ class SyncService {
 						if (!$staleSchema && $this->hashGithub($item) === $link->getGithubHash() && $link->getGithubHash() !== '') {
 							if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_DECK)
 								&& ($item['content']['__typename'] ?? '') === 'Issue') {
-								$this->pullMissingComments($userId, (int)$card['id'], $item);
+								$this->bestEffort(fn () => $this->pullMissingComments($userId, (int)$card['id'], $item), 'comments GitHub→Deck');
 							}
 							continue;
 						}
@@ -497,7 +506,7 @@ class SyncService {
 						$body .= "\n\n[GitHub PR, read-only: " . ($content['url'] ?? '') . ']';
 					}
 					$status = GithubProjectService::statusOf($item, $statusFieldId !== '' ? $statusFieldId : null);
-					$targetStack = $stackByTitle[strtolower($status)] ?? reset($stacks)['id'] ?? null;
+					$targetStack = $stackByTitle[mb_strtolower($status)] ?? reset($stacks)['id'] ?? null;
 					if ($targetStack === null) {
 						continue;
 					}
@@ -508,10 +517,17 @@ class SyncService {
 						&& ($content['__typename'] ?? '') === 'Issue' && !empty($content['closed'])) {
 						$this->deck->setDone($userId, $cardId, true);
 					}
+					// Only record values that were applied; otherwise the next sync would treat failed
+					// label/assignee updates as deck changes and overwrite GitHub.
+					$labelsApplied = [];
 					if ($this->fieldAllowed($fieldMap, 'labels', BoardMap::DIR_TO_DECK)) {
 						$ghLabels = GithubProjectService::labelsOf($item);
-						$this->bestEffort(fn () => $this->deck->syncLabels($userId, $map->getDeckBoardId(), $cardId, $ghLabels, !($content['labels']['pageInfo']['hasNextPage'] ?? false)), 'labels GitHub→Deck');
+						$this->bestEffort(function () use ($userId, $map, $cardId, $ghLabels, $content, &$labelsApplied): void {
+							$this->deck->syncLabels($userId, $map->getDeckBoardId(), $cardId, $ghLabels, !($content['labels']['pageInfo']['hasNextPage'] ?? false));
+							$labelsApplied = $ghLabels;
+						}, 'labels GitHub→Deck');
 					}
+					$assigneesApplied = [];
 					if ($this->fieldAllowed($fieldMap, 'assignees', BoardMap::DIR_TO_DECK) && $userMap !== []) {
 						$deckUids = [];
 						foreach (GithubProjectService::assigneesOf($item) as $login) {
@@ -520,7 +536,10 @@ class SyncService {
 								$deckUids[] = $uid;
 							}
 						}
-						$this->bestEffort(fn () => $this->deck->syncAssignees($userId, $cardId, $deckUids, ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck'])), 'assignees GitHub→Deck');
+						$this->bestEffort(function () use ($userId, $cardId, $deckUids, $content, $userMap, &$assigneesApplied): void {
+							$this->deck->syncAssignees($userId, $cardId, $deckUids, ($content['assignees']['pageInfo']['hasNextPage'] ?? false) ? [] : array_values($userMap['gh2deck']));
+							$assigneesApplied = $deckUids;
+						}, 'assignees GitHub→Deck');
 					}
 					if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_DECK) && ($content['__typename'] ?? '') === 'Issue') {
 						$this->bestEffort(fn () => $this->pullMissingComments($userId, $cardId, $item), 'comments GitHub→Deck');
@@ -529,7 +548,7 @@ class SyncService {
 						'title' => $title, 'description' => $body, 'stackId' => $targetStack,
 						'duedate' => $due, 'startdate' => $start,
 						'done' => $this->fieldAllowed($fieldMap, 'done', BoardMap::DIR_TO_DECK) && !empty($content['closed']),
-						'labels' => $ghLabels ?? [], 'assignedUsers' => [],
+						'labels' => $labelsApplied, 'assignedUsers' => $assigneesApplied,
 					]), $this->hashGithub($item));
 					if ($link !== null) {
 						$known['deck:' . $cardId] = $known['gh:' . $itemId] = $link;
@@ -599,7 +618,7 @@ class SyncService {
 	}
 
 	private function normTitle(string $title): string {
-		$t = strtolower(trim($title));
+		$t = mb_strtolower(trim($title));
 		return $t !== '' && $t !== 'github item' ? $t : '';
 	}
 
@@ -674,29 +693,35 @@ class SyncService {
 			}
 			if ($repo !== null && $number !== null) {
 				if ($this->fieldAllowed($fieldMap, 'labels', BoardMap::DIR_TO_GITHUB)) {
-					if ($content['labels']['pageInfo']['hasNextPage'] ?? false) {
-						throw new \RuntimeException('GitHub issue has more than 100 labels; cannot safely replace labels');
-					}
-					$ghLabels = GithubProjectService::labelsOf($gItem);
-					if (array_diff($card['labels'] ?? [], $ghLabels) !== [] || array_diff($ghLabels, $card['labels'] ?? []) !== []) {
-						$this->bestEffort(fn () => $this->github->setIssueLabels($userId, $repo, $number, $card['labels'] ?? []), 'labels Deck→GitHub');
-					}
+					$this->bestEffort(function () use ($content, $card, $gItem, $userId, $repo, $number): void {
+						if ($content['labels']['pageInfo']['hasNextPage'] ?? false) {
+							throw new \RuntimeException('GitHub issue has more than 100 labels; cannot safely replace labels');
+						}
+						$cardLabels = $card['labels'] ?? [];
+						$want = array_map('mb_strtolower', $cardLabels);
+						$have = array_map('mb_strtolower', GithubProjectService::labelsOf($gItem));
+						if (array_diff($want, $have) !== [] || array_diff($have, $want) !== []) {
+							$this->github->setIssueLabels($userId, $repo, $number, $cardLabels);
+						}
+					}, 'labels Deck→GitHub');
 				}
 				if ($this->fieldAllowed($fieldMap, 'assignees', BoardMap::DIR_TO_GITHUB) && $userMap !== []) {
-					if ($content['assignees']['pageInfo']['hasNextPage'] ?? false) {
-						throw new \RuntimeException('GitHub issue has more than 100 assignees; cannot safely replace assignees');
-					}
-					$ghLogins = array_map('strtolower', GithubProjectService::assigneesOf($gItem));
-					$wantLogins = [];
-					foreach ($card['assignedUsers'] ?? [] as $uid) {
-						$login = $userMap['deck2gh'][strtolower((string)$uid)] ?? null;
-						if ($login !== null) {
-							$wantLogins[] = strtolower($login);
+					$this->bestEffort(function () use ($content, $card, $gItem, $userId, $repo, $number, $userMap): void {
+						if ($content['assignees']['pageInfo']['hasNextPage'] ?? false) {
+							throw new \RuntimeException('GitHub issue has more than 100 assignees; cannot safely replace assignees');
 						}
-					}
-					if (array_diff($wantLogins, $ghLogins) !== [] || array_diff($ghLogins, $wantLogins) !== []) {
-						$this->bestEffort(fn () => $this->github->setIssueAssignees($userId, $repo, $number, array_values(array_unique($wantLogins))), 'assignees Deck→GitHub');
-					}
+						$ghLogins = array_map('strtolower', GithubProjectService::assigneesOf($gItem));
+						$wantLogins = [];
+						foreach ($card['assignedUsers'] ?? [] as $uid) {
+							$login = $userMap['deck2gh'][strtolower((string)$uid)] ?? null;
+							if ($login !== null) {
+								$wantLogins[] = strtolower($login);
+							}
+						}
+						if (array_diff($wantLogins, $ghLogins) !== [] || array_diff($ghLogins, $wantLogins) !== []) {
+							$this->github->setIssueAssignees($userId, $repo, $number, array_values(array_unique($wantLogins)));
+						}
+					}, 'assignees Deck→GitHub');
 				}
 				if ($this->fieldAllowed($fieldMap, 'comments', BoardMap::DIR_TO_GITHUB)) {
 					$this->bestEffort(fn () => $this->pushMissingComments($userId, $card, $repo, $number), 'comments Deck→GitHub');
@@ -801,8 +826,8 @@ class SyncService {
 		}
 		if ($this->fieldAllowed($fieldMap, 'status', BoardMap::DIR_TO_DECK)) {
 			$status = GithubProjectService::statusOf($gItem, $statusFieldId !== '' ? $statusFieldId : null);
-			if ($status !== '' && isset($stackByTitle[strtolower($status)]) && (int)$stackByTitle[strtolower($status)] !== (int)$card['stackId']) {
-				$patch['stackId'] = (int)$stackByTitle[strtolower($status)];
+			if ($status !== '' && isset($stackByTitle[mb_strtolower($status)]) && (int)$stackByTitle[mb_strtolower($status)] !== (int)$card['stackId']) {
+				$patch['stackId'] = (int)$stackByTitle[mb_strtolower($status)];
 			}
 		}
 		if ($patch !== []) {
@@ -853,9 +878,13 @@ class SyncService {
 	}
 
 	public function hashDeck(array $card): string {
+		// Normalize dates so Deck's ISO timestamps and GitHub's Y-m-d dates hash equally.
 		return hash('sha256', implode('|', [
 			$card['title'] ?? '', $card['description'] ?? '',
-			(string)($card['stackId'] ?? ''), (string)($card['duedate'] ?? ''), (string)($card['startdate'] ?? ''), (string)(int)($card['done'] ?? false),
+			(string)($card['stackId'] ?? ''),
+			(string)(DeckService::normalizeDue($card['duedate'] ?? null) ?? ''),
+			(string)(DeckService::normalizeDue($card['startdate'] ?? null) ?? ''),
+			(string)(int)($card['done'] ?? false),
 			implode(',', $card['labels'] ?? []), implode(',', $card['assignedUsers'] ?? []),
 		]));
 	}

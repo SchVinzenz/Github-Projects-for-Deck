@@ -24,7 +24,7 @@ use Psr\Log\LoggerInterface;
 
 class RateLimitTest extends TestCase {
 	public function testRetryAfterTakesPrecedenceOverReset(): void {
-		$client = new GithubClientService($this->createMock(IClientService::class), $this->createMock(IConfig::class), $this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
+		$client = new GithubClientService($this->createMock(IClientService::class), $this->createMock(IConfig::class), $this->createMock(LoggerInterface::class), $this->createMock(IL10N::class));
 		$response = new class {
 			public function getHeader(string $name): string {
 				return match ($name) {

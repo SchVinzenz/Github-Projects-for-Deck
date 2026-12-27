@@ -315,4 +315,166 @@ class SyncReliabilityTest extends TestCase {
 		$this->assertSame(1, $result['deck_to_github']);
 		$this->assertSame('F_NEW', $map->getStatusFieldId());
 	}
+
+	public function testGithubItemWithRedactedContentIsSkipped(): void {
+		$map = new BoardMap();
+		$map->setId(1);
+		$map->setUserId('alice');
+		$map->setDeckBoardId(10);
+		$map->setGithubProjectId('P1');
+		$map->setDirection(BoardMap::DIR_TO_DECK);
+		$map->setFieldConfig('{}');
+		$map->setStatusFieldId('F1');
+		$boardMaps = $this->createMock(BoardMapMapper::class);
+		$itemMaps = $this->createMock(ItemMapMapper::class);
+		$itemMaps->method('findByMap')->willReturn([]);
+		$itemMaps->method('findByGithubItem')->willReturn(null);
+		$itemMaps->expects($this->never())->method('insert');
+		$userMaps = $this->createMock(UserMapMapper::class);
+		$userMaps->method('findByMap')->willReturn([]);
+		$deck = $this->createMock(DeckService::class);
+		$deck->method('getCards')->willReturn([]);
+		$deck->method('getStacks')->willReturn([['id' => 30, 'title' => 'To do']]);
+		$deck->expects($this->never())->method('createCard');
+		$github = $this->createMock(GithubProjectService::class);
+		$github->method('getFields')->willReturn([
+			'statusFieldId' => 'F1', 'dateFieldId' => '', 'startDateFieldId' => '',
+			'options' => ['To do' => 'O1'],
+		]);
+		$github->method('listItems')->willReturn(['items' => [[
+			'id' => 'I1', 'updatedAt' => '2026-09-22T12:00:00Z', 'content' => null,
+		]], 'hasNext' => false, 'cursor' => null]);
+		$sync = new SyncService($boardMaps, $itemMaps, $userMaps, $deck, $github,
+			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class), $this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
+
+		$result = $sync->syncBoard($map);
+
+		$this->assertSame([], $result['errors']);
+		$this->assertSame([], $result['warnings']);
+		$this->assertSame(0, $result['github_to_deck']);
+	}
+
+	public function testCommentFailureOnUnchangedCardIsOnlyAWarning(): void {
+		$map = new BoardMap();
+		$map->setId(1);
+		$map->setUserId('alice');
+		$map->setDeckBoardId(10);
+		$map->setGithubProjectId('P1');
+		$map->setDirection(BoardMap::DIR_TO_GITHUB);
+		$map->setFieldConfig('{}');
+		$map->setStatusFieldId('F1');
+
+		$card = [
+			'id' => 20, 'title' => 'Card', 'description' => 'Body', 'stackId' => 30,
+			'duedate' => null, 'startdate' => null, 'done' => false,
+			'labels' => [], 'assignedUsers' => [], 'lastModified' => 1,
+		];
+		$link = new ItemMap();
+		$link->setMapId(1);
+		$link->setDeckCardId(20);
+		$link->setGithubItemId('I1');
+		$link->setContentType('Issue');
+
+		$maps = $this->createMock(BoardMapMapper::class);
+		$maps->expects($this->once())->method('update')->with($map);
+		$items = $this->createMock(ItemMapMapper::class);
+		$items->method('findByMap')->with(1)->willReturn([$link]);
+		$items->expects($this->once())->method('update')->with($link);
+		$users = $this->createMock(UserMapMapper::class);
+		$users->method('findByMap')->willReturn([]);
+		$deck = $this->createMock(DeckService::class);
+		$deck->method('getCards')->willReturn([$card]);
+		$deck->method('getStacks')->willReturn([['id' => 30, 'title' => 'To do']]);
+		$deck->method('getComments')->with(20)->willReturn([]);
+		$github = $this->createMock(GithubProjectService::class);
+		$github->method('getFields')->willReturn([
+			'fields' => [], 'statusFieldId' => 'F1', 'dateFieldId' => '',
+			'startDateFieldId' => '', 'options' => [],
+		]);
+		$github->method('ensureDateFields')->willReturn(['startDateFieldId' => '', 'dateFieldId' => '']);
+		$github->method('ensureStatusOptions')->willReturn([]);
+		$github->method('listItems')->willReturn(['items' => [[
+			'id' => 'I1', 'updatedAt' => '2026-09-22T12:00:00Z',
+			'content' => [
+				'__typename' => 'Issue', 'id' => 'ISSUE1', 'number' => 7,
+				'title' => 'Card', 'body' => 'Body', 'closed' => false,
+				'repository' => ['nameWithOwner' => 'org/repo'],
+				'labels' => ['nodes' => []], 'assignees' => ['nodes' => []],
+			],
+			'fieldValues' => ['nodes' => []],
+		]], 'hasNext' => false, 'cursor' => null]);
+		$github->method('getIssueComments')->willThrowException(new \RuntimeException('comments api down'));
+		$github->expects($this->never())->method('addIssueComment');
+		$sync = new SyncService($maps, $items, $users, $deck, $github,
+			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class),
+			$this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
+		$link->setDeckHash($sync->hashDeck($card));
+
+		$result = $sync->syncBoard($map);
+
+		$this->assertSame([], $result['errors']);
+		$this->assertNotSame([], $result['warnings']);
+		$this->assertSame(0, $result['deck_to_github']);
+	}
+
+	public function testFailedLabelSyncIsNotRecordedInNewCardDeckHash(): void {
+		$map = new BoardMap();
+		$map->setId(1);
+		$map->setUserId('alice');
+		$map->setDeckBoardId(10);
+		$map->setGithubProjectId('P1');
+		$map->setDirection(BoardMap::DIR_TO_DECK);
+		$map->setFieldConfig('{}');
+		$map->setStatusFieldId('F1');
+		$boardMaps = $this->createMock(BoardMapMapper::class);
+		$itemMaps = $this->createMock(ItemMapMapper::class);
+		$itemMaps->method('findByMap')->willReturn([]);
+		$itemMaps->method('findByDeckCard')->willReturn(null);
+		$itemMaps->method('findByGithubItem')->willReturn(null);
+		$inserted = null;
+		$itemMaps->expects($this->once())->method('insert')->willReturnCallback(static function (ItemMap $link) use (&$inserted): ItemMap {
+			$inserted = $link;
+			return $link;
+		});
+		$userMaps = $this->createMock(UserMapMapper::class);
+		$userMaps->method('findByMap')->willReturn([]);
+		$deck = $this->createMock(DeckService::class);
+		$deck->method('getCards')->willReturn([]);
+		$deck->method('getStacks')->willReturn([['id' => 30, 'title' => 'To do']]);
+		$deck->expects($this->once())->method('createStack')->with('alice', 10, 'In Progress')->willReturn(31);
+		$deck->expects($this->once())->method('createCard')->with('alice', 31, 'GitHub issue', 'Description', null, null)->willReturn(20);
+		$deck->expects($this->once())->method('setDone')->with('alice', 20, true);
+		$deck->method('syncLabels')->willThrowException(new \RuntimeException('deck denied'));
+		$deck->method('getComments')->willReturn([]);
+		$github = $this->createMock(GithubProjectService::class);
+		$github->method('getFields')->willReturn([
+			'statusFieldId' => 'F1', 'dateFieldId' => '', 'startDateFieldId' => '',
+			'options' => ['To do' => 'O1', 'In Progress' => 'O2'],
+		]);
+		$github->method('listItems')->willReturn(['items' => [[
+			'id' => 'I1', 'updatedAt' => '2026-09-22T12:00:00Z',
+			'content' => ['__typename' => 'Issue', 'id' => 'ISSUE1', 'number' => 7,
+				'title' => 'GitHub issue', 'body' => 'Description', 'closed' => true,
+				'repository' => ['nameWithOwner' => 'org/repo'],
+				'labels' => ['nodes' => [['name' => 'bug']]], 'assignees' => ['nodes' => []]],
+			'fieldValues' => ['nodes' => [[
+				'__typename' => 'ProjectV2ItemFieldSingleSelectValue', 'name' => 'In Progress',
+				'field' => ['id' => 'F1', 'name' => 'Status'],
+			]]],
+		]], 'hasNext' => false, 'cursor' => null]);
+		$github->method('getIssueComments')->willReturn([]);
+		$sync = new SyncService($boardMaps, $itemMaps, $userMaps, $deck, $github,
+			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class), $this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
+
+		$result = $sync->syncBoard($map);
+
+		$this->assertSame([], $result['errors']);
+		$this->assertNotSame([], $result['warnings']);
+		$this->assertInstanceOf(ItemMap::class, $inserted);
+		$this->assertSame($sync->hashDeck([
+			'title' => 'GitHub issue', 'description' => 'Description', 'stackId' => 31,
+			'duedate' => null, 'startdate' => null, 'done' => true,
+			'labels' => [], 'assignedUsers' => [],
+		]), $inserted->getDeckHash());
+	}
 }

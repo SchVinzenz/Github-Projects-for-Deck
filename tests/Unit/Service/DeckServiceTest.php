@@ -66,6 +66,40 @@ class DeckServiceTest extends TestCase {
 		$this->assertSame([['new', '000000', 10]], $created);
 	}
 
+	public function testSyncLabelsSkipsExistingAssignmentsAndCollapsesDuplicates(): void {
+		$removed = [];
+		$assigned = [];
+		$cardService = $this->createMock(CardServiceStub::class);
+		$cardService->method('removeLabel')->willReturnCallback(static function (int $cardId, int $labelId) use (&$removed): void {
+			$removed[] = [$cardId, $labelId];
+		});
+		$cardService->method('assignLabel')->willReturnCallback(static function (int $cardId, int $labelId) use (&$assigned): void {
+			$assigned[] = [$cardId, $labelId];
+		});
+		$cardMapper = $this->createMock(CardMapperStub::class);
+		$cardMapper->expects($this->once())->method('find')->with(20)->willReturn($this->card(labels: [
+			self::label(1, 'bug'),
+			self::label(1, 'bug'),
+			self::label(1, 'bug'),
+		]));
+		$labelMapper = $this->createMock(LabelMapperStub::class);
+		$labelMapper->method('findAll')->with(10)->willReturn([self::label(1, 'bug')]);
+		$labelService = $this->createMock(LabelServiceStub::class);
+		$labelService->expects($this->never())->method('create');
+		$this->registerDeckServices([
+			'OCA\\Deck\\Service\\BoardService' => $this->boardService(),
+			'OCA\\Deck\\Service\\CardService' => $cardService,
+			'OCA\\Deck\\Db\\CardMapper' => $cardMapper,
+			'OCA\\Deck\\Db\\LabelMapper' => $labelMapper,
+			'OCA\\Deck\\Service\\LabelService' => $labelService,
+		]);
+
+		$this->deckService()->syncLabels('alice', 10, 20, ['bug'], true);
+
+		$this->assertSame([[20, 1]], $removed, 'duplicate rows are removed once per label');
+		$this->assertSame([[20, 1]], $assigned, 'existing label is reassigned once and not duplicated');
+	}
+
 	public function testSyncAssigneesReadsAssignmentsWithoutCardServiceFind(): void {
 		$findCalls = 0;
 		$unassigned = [];

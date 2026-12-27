@@ -35,7 +35,10 @@ class SyncJob extends TimedJob {
 		$due = time() - max(300, (int)$this->config->getAppValue('deckgithubsync', 'sync_interval', '900'));
 		foreach ($this->maps->findAllDue($due) as $map) {
 			try {
-				$this->sync->syncBoard($map);
+				$result = $this->sync->syncBoard($map);
+				if (($result['errors'] ?? []) !== []) {
+					$this->logger->warning('deckgithubsync background sync failed', ['map' => $map->getId(), 'errors' => $result['errors']]);
+				}
 			} catch (\Throwable $e) {
 				$this->logger->warning('deckgithubsync background sync failed', ['exception' => $e]);
 			}

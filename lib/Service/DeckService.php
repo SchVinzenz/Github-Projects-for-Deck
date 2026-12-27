@@ -239,27 +239,45 @@ class DeckService {
 			$labelService = Server::get('OCA\Deck\Service\LabelService');
 			$cardService = Server::get('OCA\Deck\Service\CardService');
 			$wanted = array_fill_keys(array_map('mb_strtolower', $titles), true);
-			if ($replace) {
-				foreach ($this->findCard($cardId)->getLabels() ?? [] as $current) {
-					if (!isset($wanted[mb_strtolower($current->getTitle())])) {
-						$cardService->removeLabel($cardId, $current->getId());
+			$assignedIds = [];
+			$collapsed = [];
+			foreach ($this->findCard($cardId)->getLabels() ?? [] as $current) {
+				$currentId = (int)$current->getId();
+				if (isset($assignedIds[$currentId])) {
+					if (!isset($collapsed[$currentId])) {
+						// Collapse duplicate assignment rows created by earlier versions.
+						$cardService->removeLabel($cardId, $currentId);
+						$cardService->assignLabel($cardId, $currentId);
+						$collapsed[$currentId] = true;
 					}
+					continue;
+				}
+				$assignedIds[$currentId] = true;
+				if ($replace && !isset($wanted[mb_strtolower($current->getTitle())])) {
+					$cardService->removeLabel($cardId, $currentId);
+					unset($assignedIds[$currentId]);
 				}
 			}
 			$byTitle = [];
 			foreach ($labelMapper->findAll($boardId) as $bl) {
-				$byTitle[strtolower($bl->getTitle())] = $bl->getId();
+				$byTitle[mb_strtolower($bl->getTitle())] = (int)$bl->getId();
 			}
 			foreach ($titles as $t) {
-				$t = trim($t);
+				$t = trim((string)$t);
 				if ($t === '') {
 					continue;
 				}
-				if (!isset($byTitle[strtolower($t)])) {
+				$key = mb_strtolower($t);
+				if (!isset($byTitle[$key])) {
 					$new = $labelService->create($t, '000000', $boardId);
-					$byTitle[strtolower($t)] = $new->getId();
+					$byTitle[$key] = (int)$new->getId();
 				}
-				$cardService->assignLabel($cardId, $byTitle[strtolower($t)]);
+				$labelId = $byTitle[$key];
+				if (isset($assignedIds[$labelId])) {
+					continue; // Deck inserts a new row for every assignLabel call.
+				}
+				$cardService->assignLabel($cardId, $labelId);
+				$assignedIds[$labelId] = true;
 			}
 		} catch (\Throwable $e) {
 			$this->logger->debug('deckgithubsync: label sync failed', ['exception' => $e]);
@@ -298,6 +316,7 @@ class DeckService {
 			}
 		} catch (\Throwable $e) {
 			$this->logger->debug('deckgithubsync: assignee sync failed', ['exception' => $e]);
+			throw $e;
 		}
 	}
 

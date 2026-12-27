@@ -25,7 +25,7 @@ sudo -u www-data php occ app:list --enabled
 Falls `custom_apps` nicht existiert oder nicht in `apps_paths` steht,
 verwende den konfigurierten zusätzlichen App-Pfad. Der Verzeichnisname muss
 `deckgithubsync` lauten. Die Nextcloud-Version muss laut App-Metadaten
-zwischen 30 und 36 liegen. Webserver/PHP brauchen Leserechte auf die Dateien.
+zwischen 31 und 36 liegen. Webserver/PHP brauchen Leserechte auf die Dateien.
 
 Bei Aktualisierungen: Datenbank und Nextcloud-Konfiguration sichern, im
 App-Verzeichnis `git pull --ff-only` ausführen und danach
