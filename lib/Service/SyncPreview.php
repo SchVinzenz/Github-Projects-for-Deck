@@ -56,7 +56,9 @@ final class SyncPreview {
 		}
 
 		$byCard = $linked = $titles = [];
-		foreach ($this->links->findByMap($map->getId()) as $link) {
+		// The setup wizard previews an unsaved mapping with no existing links.
+		$links = $map->getId() === null ? [] : $this->links->findByMap($map->getId());
+		foreach ($links as $link) {
 			$byCard[$link->getDeckCardId()] = $link;
 			$linked[$link->getGithubItemId()] = true;
 		}

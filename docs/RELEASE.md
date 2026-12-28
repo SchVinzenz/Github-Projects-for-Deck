@@ -7,7 +7,7 @@ In the examples below, replace `X.Y.Z` with the version being released (for exam
 ## One-time setup
 
 - Obtain an App Store certificate for the app ID `deckgithubsync` and register the app ID, following the [official App Developer Guide](https://nextcloudappstore.readthedocs.io/en/latest/developer.html). Keep the private key outside the repository; the examples expect it at `~/.nextcloud/certificates/deckgithubsync.key`.
-- Review the source and Git history before changing repository visibility. Confirm that the three image URLs in `appinfo/info.xml` return images without authentication.
+- Review the source and Git history before changing repository visibility. Confirm that all screenshot URLs in `appinfo/info.xml` return images without authentication.
 
 ## Release steps
 
@@ -61,4 +61,4 @@ After preparing the version and changelog in step 1, `scripts/release.sh` can ru
    Alternatively, create the release in the GitHub web interface and upload both files. The archive asset URL is the public HTTPS download URL, for example `https://github.com/SchVinzenz/Github-Projects-for-Deck/releases/download/vX.Y.Z/deckgithubsync-X.Y.Z.tar.gz`.
 7. Submit the release through the [App Store release form](https://apps.nextcloud.com/developer/apps/releases/new) or API: use the GitHub archive download URL, leave *Nightly* unchecked, and paste the contents of `dist/deckgithubsync-X.Y.Z.signature.txt` as the signature. Verify the listing, screenshots, and installation from the store.
 
-Do not claim a GitHub Projects board screenshot until an actual Project is connected and captured. The current gallery shows a local Deck demonstration and an unconnected setup screen.
+Do not claim a GitHub Projects board screenshot until an actual Project is connected and captured. The current gallery shows the setup wizard with simulated GitHub data and a local Deck demonstration.

@@ -6,14 +6,15 @@ Test a new mapping with disposable boards before using it for important work.
 
 ## Preview
 
-The screenshots use a sample product-launch board in a local Nextcloud installation. They show the Deck data model and the app's setup screen; they do not represent a completed GitHub sync.
-You can import the [sample board export](docs/demo-board.json) through Deck's **Import board** action.
+The setup wizard saves a mapping only after you review the preview and activate sync. These screenshots show a local Nextcloud instance with a sample Deck board and simulated GitHub data.
 
-| Demo board | Card details |
+![Connect GitHub in the six-step setup wizard](docs/screenshots/sync-settings.png)
+
+| Choose sync directions | Review estimated changes |
 | --- | --- |
-| ![Nextcloud Deck demo board with five workflow columns and labelled cards](docs/screenshots/deck-demo-board.jpg) | ![Deck card with label, dates and a verification checklist](docs/screenshots/deck-card-details.jpg) |
+| ![Choose a direction for the board and each field](docs/screenshots/sync-fields.png) | ![Review planned changes before activating sync](docs/screenshots/sync-preview.png) |
 
-![Personal settings for connecting GitHub and mapping a Deck board](docs/screenshots/sync-settings.jpg)
+You can import the [sample product launch board](docs/demo-board.json) through Deck's **Import board** action. [View the board](docs/screenshots/deck-demo-board.jpg) or [inspect a sample card](docs/screenshots/deck-card-details.jpg).
 
 ## What it does
 

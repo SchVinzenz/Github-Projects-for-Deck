@@ -11,6 +11,7 @@
 	<summary lang="de">Nextcloud Deck-Boards mit GitHub Projects synchronisieren</summary>
 	<description><![CDATA[Connect a Nextcloud Deck board to a GitHub Project and keep cards and project items aligned.
 
+* Preview a mapping before activation, choose a conflict policy and review the last ten sync runs.
 * Sync cards and project items in both directions, or choose one direction per field.
 * Map Deck stacks to the GitHub Project Status field.
 * Sync titles, descriptions, labels, assignees, dates, completion state and comments.
@@ -21,6 +22,7 @@
 Requires the Nextcloud Deck app. Deck attachments remain in Nextcloud and are not uploaded to GitHub.]]></description>
 	<description lang="de"><![CDATA[Verbinde ein Nextcloud Deck-Board mit einem GitHub Project und gleiche Karten und Project-Items ab.
 
+* Vor der Aktivierung Änderungen prüfen, Konfliktregeln festlegen und die letzten zehn Läufe einsehen.
 * Synchronisation in beide Richtungen oder Feldrichtung einzeln festlegen.
 * Deck-Listen mit dem GitHub-Project-Feld Status abgleichen.
 * Titel, Beschreibung, Labels, Zuweisungen, Termine, Erledigt-Status und Kommentare synchronisieren.
@@ -29,7 +31,7 @@ Requires the Nextcloud Deck app. Deck attachments remain in Nextcloud and are no
 * Zeitgesteuert, manuell oder per GitHub-Webhook synchronisieren.
 
 Die Nextcloud-App Deck wird benötigt. Anhänge bleiben in Nextcloud und werden nicht nach GitHub hochgeladen.]]></description>
-	<version>1.0.1</version>
+	<version>1.1.0</version>
 	<licence>AGPL-3.0-or-later</licence>
 	<author homepage="https://github.com/SchVinzenz">SchVinzenz</author>
 	<namespace>DeckGithubSync</namespace>
@@ -42,9 +44,11 @@ Die Nextcloud-App Deck wird benötigt. Anhänge bleiben in Nextcloud und werden 
 	<website>https://github.com/SchVinzenz/Github-Projects-for-Deck</website>
 	<bugs>https://github.com/SchVinzenz/Github-Projects-for-Deck/issues</bugs>
 	<repository>https://github.com/SchVinzenz/Github-Projects-for-Deck</repository>
+	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/sync-settings.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/sync-fields.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/sync-preview.png</screenshot>
 	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/deck-demo-board.jpg</screenshot>
 	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/deck-card-details.jpg</screenshot>
-	<screenshot>https://raw.githubusercontent.com/SchVinzenz/Github-Projects-for-Deck/main/docs/screenshots/sync-settings.jpg</screenshot>
 	<dependencies>
 		<nextcloud min-version="31" max-version="36"/>
 	</dependencies>
