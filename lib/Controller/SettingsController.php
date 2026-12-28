@@ -17,7 +17,9 @@ use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubClientService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
+use OCA\DeckGithubSync\Service\SyncHistory;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http;
@@ -56,9 +58,13 @@ class SettingsController extends Controller {
 	public function mappingDateFields(int $id): DataResponse {
 		try {
 			$map = $this->maps->findById($id);
-			if ($map->getUserId() !== $this->userId) {
-				return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
-			}
+		} catch (DoesNotExistException) {
+			return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
+		}
+		if ($map->getUserId() !== $this->userId) {
+			return new DataResponse(['error' => $this->l->t('Not found')], Http::STATUS_NOT_FOUND);
+		}
+		try {
 			$fields = $this->projects->getFields($this->userId ?? '', $map->getGithubProjectId());
 			return new DataResponse(array_values(array_map(
 				static fn (array $f): array => ['id' => $f['id'], 'name' => $f['name']],
@@ -138,6 +144,7 @@ class SettingsController extends Controller {
 			$map->setDirection($direction);
 		}
 		if ($fieldConfig !== null) {
+			$fieldConfig['_conflict'] ??= $map->getConflictPolicy();
 			$map->setFieldConfig((string)json_encode($fieldConfig));
 		}
 		if ($dateFieldId !== null) {
@@ -187,6 +194,7 @@ class SettingsController extends Controller {
 				$this->userMaps->delete($user);
 			}
 			$this->maps->delete($map);
+			(new SyncHistory($this->config))->clear($map);
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
@@ -313,6 +321,8 @@ class SettingsController extends Controller {
 			'githubRepository' => $m->getGithubRepository(),
 			'direction' => $m->getDirection(),
 			'fieldConfig' => $m->getFieldMap(),
+			'conflictPolicy' => $m->getConflictPolicy(),
+			'history' => (new SyncHistory($this->config))->recent($m),
 			'dateFieldId' => $m->getDateFieldId(),
 			'userMap' => $users,
 			'lastSync' => $m->getLastSync(),

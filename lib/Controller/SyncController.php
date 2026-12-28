@@ -9,9 +9,11 @@ declare(strict_types=1);
 
 namespace OCA\DeckGithubSync\Controller;
 
+use OCA\DeckGithubSync\Service\GithubRateLimitException;
 use OCA\DeckGithubSync\Service\SyncService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
@@ -30,6 +32,29 @@ class SyncController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[UserRateLimit(limit: 5, period: 300)]
+	public function preview(int $id): DataResponse {
+		try {
+			$map = $this->sync->findMap($id, $this->userId ?? '');
+		} catch (\Exception) {
+			return new DataResponse(['error' => 'Not found'], Http::STATUS_NOT_FOUND);
+		}
+		if ($map->getCooldownUntil() > time()) {
+			return new DataResponse(['retryAt' => $map->getCooldownUntil()], 429);
+		}
+		try {
+			return new DataResponse($this->sync->preview($map));
+		} catch (LockedException) {
+			return new DataResponse(['busy' => true], Http::STATUS_CONFLICT);
+		} catch (GithubRateLimitException $e) {
+			return new DataResponse(['retryAt' => $e->getRetryAt()], 429);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Preview failed', ['map' => $id, 'exception' => $e]);
+			return new DataResponse(['error' => 'Preview failed.'], Http::STATUS_BAD_GATEWAY);
+		}
+	}
+
+	#[NoAdminRequired]
 	public function trigger(int $id): DataResponse {
 		try {
 			$map = $this->sync->findMap($id, $this->userId ?? '');
@@ -37,7 +62,8 @@ class SyncController extends Controller {
 			return new DataResponse(['error' => 'Not found'], Http::STATUS_NOT_FOUND);
 		}
 		try {
-			return new DataResponse($this->sync->syncBoard($map));
+			$result = $this->sync->syncBoard($map);
+			return new DataResponse($result + ['history' => $this->sync->history($map)]);
 		} catch (LockedException) {
 			return new DataResponse(['busy' => true], Http::STATUS_ACCEPTED);
 		} catch (\Throwable $e) {

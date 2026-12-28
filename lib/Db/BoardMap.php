@@ -95,6 +95,12 @@ class BoardMap extends Entity {
 		return (int)($this->cooldownUntil ?? 0);
 	}
 
+	public function getConflictPolicy(): string {
+		$config = json_decode((string)$this->fieldConfig, true);
+		$policy = $config['_conflict'] ?? 'newest';
+		return in_array($policy, ['deck', 'github'], true) ? $policy : 'newest';
+	}
+
 	/** @return array<string,string> field => direction */
 	public function getFieldMap(): array {
 		$defaults = [

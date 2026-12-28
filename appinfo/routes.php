@@ -25,6 +25,7 @@ return [
 		['name' => 'settings#disconnectGithub', 'url' => '/api/v1/github/token', 'verb' => 'DELETE'],
 		['name' => 'oAuth#start', 'url' => '/oauth/start', 'verb' => 'GET'],
 		['name' => 'oAuth#callback', 'url' => '/oauth/callback', 'verb' => 'GET'],
+		['name' => 'sync#preview', 'url' => '/api/v1/sync/{id}/preview', 'verb' => 'POST'],
 		['name' => 'sync#trigger', 'url' => '/api/v1/sync/{id}', 'verb' => 'POST'],
 		['name' => 'sync#status', 'url' => '/api/v1/sync/{id}/status', 'verb' => 'GET'],
 		['name' => 'webhook#github', 'url' => '/webhook/github', 'verb' => 'POST'],

@@ -12,6 +12,7 @@ use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
 use OCA\DeckGithubSync\Service\SyncService;
+use OCA\DeckGithubSync\Service\SyncState;
 use OCP\IL10N;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -24,7 +25,6 @@ class SyncHashTest extends TestCase {
 	private const HASH_COLUMN_LENGTH = 64;
 
 	public function testDeckAndGithubHashesFitDatabaseColumns(): void {
-		$sync = $this->syncService($this->createMock(DeckService::class));
 		$card = [
 			'id' => 20, 'title' => 'A card', 'description' => 'Body', 'stackId' => 30,
 			'duedate' => '2026-10-01', 'startdate' => '2026-09-20', 'done' => false,
@@ -42,32 +42,30 @@ class SyncHashTest extends TestCase {
 			]],
 		];
 
-		$deckHash = $sync->hashDeck($card);
-		$githubHash = $sync->hashGithub($item);
+		$deckHash = SyncState::hashDeck($card);
+		$githubHash = SyncState::hashGithub($item);
 
 		$this->assertSame(self::HASH_COLUMN_LENGTH, strlen($deckHash));
 		$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $deckHash);
 		$this->assertSame(self::HASH_COLUMN_LENGTH, strlen($githubHash));
 		$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $githubHash);
-		$this->assertSame($deckHash, $sync->hashDeck($card));
-		$this->assertSame($githubHash, $sync->hashGithub($item));
+		$this->assertSame($deckHash, SyncState::hashDeck($card));
+		$this->assertSame($githubHash, SyncState::hashGithub($item));
 
 		$changedCard = $card;
 		$changedCard['title'] = 'Renamed card';
-		$this->assertNotSame($deckHash, $sync->hashDeck($changedCard));
+		$this->assertNotSame($deckHash, SyncState::hashDeck($changedCard));
 
 		$changedItem = $item;
 		$changedItem['content']['title'] = 'Renamed issue';
-		$this->assertNotSame($githubHash, $sync->hashGithub($changedItem));
+		$this->assertNotSame($githubHash, SyncState::hashGithub($changedItem));
 	}
 
 	public function testCommentHashFitsSyncHashColumn(): void {
 		$comments = ['First comment', 'Second comment'];
-		$deck = $this->createMock(DeckService::class);
-		$deck->method('getComments')->with(20)->willReturn($comments);
-		$sync = $this->syncService($deck);
+		$sync = $this->syncService($this->createStub(DeckService::class));
 
-		$hash = (new \ReflectionMethod(SyncService::class, 'commentHash'))->invoke($sync, 20);
+		$hash = (new \ReflectionMethod(SyncService::class, 'commentHash'))->invoke($sync, $comments);
 
 		$this->assertSame('comments:' . substr(hash('sha256', (string)json_encode($comments)), 0, 54), $hash);
 		$this->assertLessThanOrEqual(self::HASH_COLUMN_LENGTH, strlen($hash));
@@ -104,7 +102,7 @@ class SyncHashTest extends TestCase {
 		$deck = $this->createMock(DeckService::class);
 		$deck->method('getCards')->willReturn([$card]);
 		$deck->method('getStacks')->willReturn([['id' => 30, 'title' => 'To do']]);
-		$deck->method('getComments')->with(20)->willReturn(['Hello']);
+		$deck->method('getComments')->with(20)->willReturn(['  Hello ', 'Hello']);
 		$github = $this->createMock(GithubProjectService::class);
 		$github->method('getFields')->willReturn([
 			'fields' => [], 'statusFieldId' => 'F1', 'dateFieldId' => '',
@@ -128,7 +126,7 @@ class SyncHashTest extends TestCase {
 		$sync = new SyncService($maps, $items, $users, $deck, $github,
 			$this->createMock(IUserManager::class), $this->createMock(IUserSession::class),
 			$this->createMock(LoggerInterface::class), $this->createMock(IL10N::class), $this->createMock(ILockingProvider::class));
-		$link->setDeckHash($sync->hashDeck($card));
+		$link->setDeckHash(SyncState::hashDeck($card));
 
 		$result = $sync->syncBoard($map);
 

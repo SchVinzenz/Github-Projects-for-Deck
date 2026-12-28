@@ -24,6 +24,23 @@ versucht. Bei GitHub-Rate-Limits gilt zusätzlich ein Cooldown
 (`Erneuter Versuch ab …` in der UI), damit Cron und Webhook das Limit nicht
 weiter belasten.
 
+## Vorschau und Verlauf
+
+Öffne in den persönlichen Einstellungen das gewünschte Mapping und klicke auf **Vorschau**.
+Die App liest das gesamte Projekt und zeigt voraussichtliche Änderungen an Karten,
+Issues, Entwürfen, Listen und Statusoptionen. Sie markiert Konflikte und Einträge,
+die sie aufgrund gleicher Titel verknüpfen würde. Kommentare und einzelne
+Feldänderungen sind nicht enthalten. Die Abfrage verbraucht GitHub-API-Kontingent.
+
+Die Vorschau schreibt keine Änderungen an Board oder Projekt und pausiert keine
+Hintergrundjobs. **Jetzt syncen** liest die aktuellen Daten erneut. Für einen
+ersten Test eignen sich ein separates Board und ein Testprojekt.
+
+Unter **Sync-Verlauf** stehen bis zu zehn Läufe je Mapping, der neueste zuerst.
+Die App speichert Zeitpunkt und Anzahl der synchronisierten Einträge, Fehler und
+Warnungen. Sie speichert hier keine Kartentexte oder Fehlermeldungen. Beim Löschen
+des Mappings löscht sie auch dessen Verlauf.
+
 ## Muss ein Issue-Repository angegeben werden?
 
 Nein, es ist **optional**:
@@ -41,8 +58,11 @@ Nein, es ist **optional**:
 - Zusätzlich pro Feld (`Titel`, `Beschreibung`, `Status`, `Labels`,
   `Assignees`, `Startdatum`, `Fälligkeit`, `Kommentare`): beidseitig, nur
   eine Richtung oder `aus`.
-- Bei beidseitig geänderten Items gewinnt die **neuere Seite**
-  (Last-Write-Wins anhand der Zeitstempel).
+- Bei bidirektionalen Mappings gilt standardmäßig die neuere Änderung.
+  Unter **Bei Änderungen auf beiden Seiten** kannst du Deck oder GitHub
+  bevorzugen. Das gilt pro Mapping für verknüpfte Einträge, deren Inhalte
+  sich auf beiden Seiten seit dem letzten gespeicherten Stand geändert haben.
+  Pull Requests bleiben auf GitHub schreibgeschützt.
 
 ## Stacks und Status
 

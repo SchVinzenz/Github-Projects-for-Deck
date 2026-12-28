@@ -98,6 +98,24 @@ jobs:
         working-directory: apps/deckgithubsync
         run: composer run test:unit
 
+      - name: Checkout Deck for integration tests
+        if: matrix.nextcloud == '36'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nextcloud/deck
+          ref: 37bcb9592396a3fd948373b67aa98c8c9c0c56ef
+          path: apps/deck
+          persist-credentials: false
+
+      - name: Test with Deck enabled
+        if: matrix.nextcloud == '36'
+        run: |
+          composer install --working-dir=apps/deck --no-dev --no-scripts --no-plugins --no-interaction --prefer-dist
+          ./occ app:enable deck
+          cd apps/deckgithubsync
+          composer run test:unit
+          DECK_SYNC_TEST_USER=admin vendor/bin/phpunit tests/Integration
+
       - name: Show Nextcloud log
         if: always()
         run: if [ -f data/nextcloud.log ]; then cat data/nextcloud.log; fi
