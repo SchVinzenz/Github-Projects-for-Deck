@@ -1,0 +1,65 @@
+name: Publish to Nextcloud App Store
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable GitHub release tag (vX.Y.Z)
+        required: true
+        type: string
+      verify_only:
+        description: Verify the signed assets without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nextcloud-store-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'SchVinzenz/Github-Projects-for-Deck' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out publication script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Verify published release and signed archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify-store-release.sh "$TAG" > "$RUNNER_TEMP/store-release.json"
+
+      - name: Submit stable release
+        if: github.event_name == 'release' || !inputs.verify_only
+        env:
+          STORE_TOKEN: ${{ secrets.NEXTCLOUD_APPSTORE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$STORE_TOKEN" ]]; then
+            echo "::error::Set the NEXTCLOUD_APPSTORE_TOKEN Actions secret and rerun this job."
+            exit 1
+          fi
+          status=$(printf 'Authorization: Token %s\n' "$STORE_TOKEN" |
+            curl --silent --show-error --max-time 180 --output /dev/null --write-out '%{http_code}' \
+              --header @- --header 'Content-Type: application/json' \
+              --data-binary "@$RUNNER_TEMP/store-release.json" https://apps.nextcloud.com/api/v1/apps/releases)
+          case "$status" in
+            200|201) echo "Published $TAG to https://apps.nextcloud.com/apps/deckgithubsync" ;;
+            401|403) echo "::error::Check the store token and app ownership (HTTP $status)."; exit 1 ;;
+            *) echo "::error::App Store submission failed (HTTP $status). Check the archive and signature."; exit 1 ;;
+          esac
