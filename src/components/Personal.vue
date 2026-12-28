@@ -3,15 +3,15 @@
 		<div v-if="notice" class="deckghs-note deckghs-note-ok" role="status">{{ notice }}</div>
 		<div v-if="error" class="deckghs-note deckghs-note-err" role="alert">{{ error }}</div>
 
-		<section class="deckghs-card">
-			<div class="deckghs-connection-header">
-				<div>
-					<h2>{{ tr("Connect GitHub") }}</h2>
-					<p class="deckghs-muted">{{ tr("Connect your personal GitHub account to sync projects.") }}</p>
-				</div>
-			</div>
-			<div v-if="loading" class="deckghs-muted">{{ tr("Loading …") }}</div>
-			<div v-else class="deckghs-conn">
+		<datalist id="deckghs-repositories"><option v-for="repo in repositories" :key="repo" :value="repo" /></datalist>
+		<p v-if="loading" role="status">{{ tr('Loading …') }}</p>
+		<SetupWizard v-else :key="String(wizard)" :active="wizard" :connected="status.connected" :server-configured="status.serverConfigured"
+			:can-cancel="!!mappings.length" :boards="boards" :projects="projects"
+			:projects-loading="projectsLoading" :project-error="projectError" :repository-error="repositoryError"
+			:fields="fields" :action-label="actionLabel" @refresh="loadProjects"
+			@cancel="wizard = false" @activated="activated">
+			<h2 v-if="!wizard" class="account-title">{{ tr('Connect GitHub') }}</h2>
+			<div class="deckghs-conn">
 				<div class="deckghs-conn-text">
 					<strong v-if="status.connected">{{ tr("GitHub account:") }} {{ status.login }}</strong>
 					<strong v-else>{{ tr("Your GitHub account is not connected yet.") }}</strong>
@@ -35,12 +35,13 @@
 					<button class="deckghs-btn primary" :disabled="!pat || savingPat" @click="savePat">{{ savingPat ? tr('Checking …') : tr('Save token') }}</button>
 				</div>
 			</details>
-		</section>
+		</SetupWizard>
 
-		<section class="deckghs-card">
-			<h2>{{ tr("Board mappings") }}</h2>
-			<p v-if="!loading && !status.connected" class="deckghs-note deckghs-note-warn">{{ tr("Connect your GitHub account above before creating a mapping.") }}</p>
-			<p v-if="!mappings.length" class="deckghs-muted">{{ tr("No mappings yet. Create your first one below.") }}</p>
+		<section v-if="mappings.length && !wizard" class="deckghs-card">
+			<div class="deckghs-connection-header">
+				<h2>{{ tr("Board mappings") }}</h2>
+				<button class="deckghs-btn primary" @click="startWizard">{{ tr('New mapping') }}</button>
+			</div>
 			<article v-for="m in mappings" :key="m.id" class="deckghs-map">
 				<header>
 					<strong class="deckghs-map-title">{{ boardTitle(m.deckBoardId) }} <span class="deckghs-muted">↔ {{ m.githubOwner }}#{{ m.githubNumber }}</span></strong>
@@ -104,7 +105,7 @@
 						</select>
 					</label>
 					<div class="deckghs-fields">
-						<label v-for="f in Object.keys(m.fieldConfig)" :key="f">{{ f }}
+						<label v-for="f in Object.keys(m.fieldConfig)" :key="f">{{ tr(fields[f] || f) }}
 							<select v-model="m.fieldConfig[f]" @change="update(m)">
 								<option value="both">{{ tr("↔ both ways") }}</option>
 								<option value="deck_to_github">{{ tr("→ Deck to GitHub only") }}</option>
@@ -129,51 +130,11 @@
 			</article>
 		</section>
 
-		<section class="deckghs-card">
-			<h2>{{ tr("New mapping") }}</h2>
-			<p class="deckghs-muted">{{ tr("Choose a Deck board and a GitHub Project. GitHub repositories are not project mappings.") }}</p>
-			<p class="deckghs-muted">{{ tr("Choose an issue repository to create GitHub issues from cards. Existing linked drafts are converted on the next sync. Without a repository they remain project drafts.") }}</p>
-			<div class="deckghs-row">
-				<label>{{ tr("Deck board") }}
-					<select v-model.number="form.deckBoardId">
-						<option :value="0" disabled>{{ tr("Select …") }}</option>
-						<option v-for="b in boards" :key="b.id" :value="b.id">{{ b.title }}</option>
-					</select>
-				</label>
-				<label v-if="projectMode === 'select'">GitHub Project
-					<select v-model="selectedProjectId" :disabled="projectsLoading || !status.connected">
-						<option value="" disabled>{{ projectsLoading ? tr('Loading projects …') : tr('Select …') }}</option>
-						<option v-for="p in projects" :key="p.id" :value="p.id">{{ p.owner }} / {{ p.title }} (#{{ p.number }})</option>
-					</select>
-				</label>
-				<template v-else>
-					<label>Owner <input v-model="form.githubOwner" :placeholder="tr('e.g. my-org')" /></label>
-					<label>{{ tr("Project number") }} <input v-model.number="form.githubNumber" type="number" min="1" /></label>
-				</template>
-				<label>{{ tr("Direction") }}
-					<select v-model="form.direction">
-						<option value="both">{{ tr("Bidirectional") }}</option>
-						<option value="deck_to_github">Deck → GitHub</option>
-						<option value="github_to_deck">GitHub → Deck</option>
-					</select>
-				</label>
-				<label>{{ tr('Issue repository') }}
-					<input v-model.trim="form.githubRepository" list="deckghs-repositories" :placeholder="tr('owner/repository (empty = draft)')" />
-				</label>
-				<datalist id="deckghs-repositories"><option v-for="repo in repositories" :key="repo" :value="repo" /></datalist>
-				<button class="deckghs-btn primary" :disabled="!canCreate || creating" @click="create">{{ creating ? tr('Creating …') : tr('Create') }}</button>
-			</div>
-			<p v-if="projectError" class="deckghs-note deckghs-note-warn">{{ projectError }}</p>
-			<p v-if="repositoryError" class="deckghs-note deckghs-note-warn">{{ repositoryError }}</p>
-			<div class="deckghs-row">
-				<button v-if="projectMode === 'select' && status.connected" class="deckghs-btn" :disabled="projectsLoading" @click="loadProjects">{{ tr("Refresh projects") }}</button>
-				<button class="deckghs-btn" @click="projectMode = projectMode === 'select' ? 'manual' : 'select'">{{ projectMode === 'select' ? tr('Enter project manually') : tr('Back to project selection') }}</button>
-			</div>
-		</section>
 	</div>
 </template>
 
 <script>
+import SetupWizard from './SetupWizard.vue'
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 import { tr } from '../l10n.js'
@@ -205,9 +166,15 @@ const apiUrl = (path) => generateUrl('/apps/deckgithubsync' + path)
 
 export default {
 	name: 'Personal',
+	components: { SetupWizard },
 	data() {
 		return {
 			loading: true,
+			wizard: true,
+			fields: {
+				title: 'Title', description: 'Description', status: 'Status', done: 'Completion',
+				labels: 'Labels', assignees: 'Assignees', start: 'Start date', due: 'Due date', comments: 'Comments',
+			},
 			mappings: [],
 			dateFields: {},
 			boards: [],
@@ -216,11 +183,8 @@ export default {
 			repositoryError: '',
 			projectsLoading: false,
 			projectError: '',
-			projectMode: 'select',
-			selectedProjectId: '',
 			status: { connected: false, oauth: false },
 			pat: '',
-			form: { deckBoardId: 0, githubOwner: '', githubNumber: null, direction: 'both', githubRepository: '' },
 			results: {},
 			resultErrors: {},
 			syncing: {},
@@ -228,17 +192,9 @@ export default {
 			previewing: {},
 			checkingConnection: false,
 			savingPat: false,
-			creating: false,
 			notice: '',
 			error: '',
 		}
-	},
-	computed: {
-		canCreate() {
-			return this.form.deckBoardId > 0 && (this.projectMode === 'select'
-				? this.projects.some((p) => p.id === this.selectedProjectId)
-				: this.form.githubOwner.trim() !== '' && (this.form.githubNumber || 0) > 0)
-		},
 	},
 	async mounted() {
 		const q = new URLSearchParams(window.location.search)
@@ -255,6 +211,7 @@ export default {
 			this.mappings = Array.isArray(maps.data) ? maps.data : []
 			this.boards = Array.isArray(boards.data) ? boards.data : []
 			this.status = status.data
+			this.wizard = !this.mappings.length || returnedFromOAuth
 			if (returnedFromOAuth) {
 				if (this.status.connected) {
 					this.notice = tr('Connected to GitHub as {login}.', { login: this.status.login })
@@ -325,15 +282,11 @@ export default {
 			try {
 				const { data } = await axios.get(apiUrl('/api/v1/github/projects'))
 				this.projects = Array.isArray(data) ? data : []
-				if (!this.projects.some((p) => p.id === this.selectedProjectId)) {
-					this.selectedProjectId = ''
-				}
 				if (!this.projects.length) {
 					this.projectError = tr('No projects found. Check GitHub permissions or enter the project manually.')
 				}
 			} catch (e) {
 				this.projects = []
-				this.selectedProjectId = ''
 				this.projectError = e.response?.data?.error || tr('Projects could not be loaded. You can enter one manually.')
 			} finally {
 				this.projectsLoading = false
@@ -345,25 +298,15 @@ export default {
 		dirLabel(d) {
 			return DIRS[d] ? tr(DIRS[d]) : d
 		},
-		async create() {
+		startWizard() {
 			this.error = ''
 			this.notice = ''
-			this.creating = true
-			try {
-				const selected = this.projects.find((p) => p.id === this.selectedProjectId)
-				const payload = this.projectMode === 'select'
-					? { ...this.form, githubOwner: selected.owner, githubNumber: selected.number }
-					: this.form
-				const { data } = await axios.post(apiUrl('/api/v1/mappings'), payload)
-				this.mappings.push(data)
-				this.form = { deckBoardId: 0, githubOwner: '', githubNumber: null, direction: 'both', githubRepository: '' }
-				this.selectedProjectId = ''
-				this.notice = tr('Mapping created.')
-			} catch (e) {
-				this.error = e.response?.data?.error || tr('Mapping could not be created. Check the GitHub Project.')
-			} finally {
-				this.creating = false
-			}
+			this.wizard = true
+		},
+		activated(mapping) {
+			this.mappings.push(mapping)
+			this.wizard = false
+			this.notice = tr('Automatic sync is active.')
 		},
 		async update(m) {
 			delete this.previews[m.id]
@@ -402,6 +345,7 @@ export default {
 			try {
 				await axios.delete(apiUrl(`/api/v1/mappings/${m.id}`))
 				this.mappings = this.mappings.filter((x) => x.id !== m.id)
+				if (!this.mappings.length) this.wizard = true
 				this.notice = tr('Mapping deleted.')
 			} catch (e) {
 				this.error = e.response?.data?.error || tr('Mapping could not be deleted.')
@@ -491,11 +435,10 @@ export default {
 		},
 		async disconnect() {
 			try {
-				await axios.delete(apiUrl('/api/v1/github/token'))
-				this.status = { connected: false, oauth: this.status.oauth }
+				const { data } = await axios.delete(apiUrl('/api/v1/github/token'))
+				this.status = data
 				this.projects = []
 				this.repositories = []
-				this.selectedProjectId = ''
 				this.projectError = ''
 				this.error = ''
 				this.notice = tr('GitHub disconnected.')
@@ -508,29 +451,29 @@ export default {
 </script>
 
 <style scoped>
-.deckghs-wrap { box-sizing: border-box; max-width: 860px; padding-left: clamp(40px, 5vw, 72px); display: flex; flex-direction: column; gap: 16px; font-size: 1.05rem; line-height: 1.5; }
+.deckghs-wrap { box-sizing: border-box; width: 100%; max-width: 820px; padding: 24px clamp(16px, 4vw, 48px); display: flex; flex-direction: column; gap: 16px; font-size: 1rem; line-height: 1.5; }
 .deckghs-card { padding: 4px 0 20px; }
 .deckghs-card + .deckghs-card { border-top: 1px solid var(--color-border); padding-top: 20px; }
 .deckghs-card h2 { margin: 0 0 12px; font-size: 1.35em; line-height: 1.3; }
-.deckghs-muted { color: var(--color-text-maxcontrast); }
-.deckghs-note { border-radius: var(--border-radius); padding: 8px 12px; }
-.deckghs-note-ok { background: color-mix(in srgb, var(--color-success, #46ba61) 18%, var(--color-main-background)); color: var(--color-main-text); }
-.deckghs-note-warn { background: color-mix(in srgb, var(--color-warning, #e6a817) 18%, var(--color-main-background)); color: var(--color-main-text); }
-.deckghs-note-err, .error { background: color-mix(in srgb, var(--color-error, #d2322d) 18%, var(--color-main-background)); color: var(--color-main-text); border-radius: var(--border-radius); padding: 8px 12px; }
-.deckghs-connection-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.deckghs-connection-header p { margin: 0 0 14px; }
+:deep(.deckghs-muted) { color: var(--color-text-maxcontrast); }
+:deep(.deckghs-note) { border-radius: var(--border-radius); padding: 8px 12px; }
+:deep(.deckghs-note-ok) { background: color-mix(in srgb, var(--color-success, #46ba61) 18%, var(--color-main-background)); color: var(--color-main-text); }
+:deep(.deckghs-note-warn) { background: color-mix(in srgb, var(--color-warning, #e6a817) 18%, var(--color-main-background)); color: var(--color-main-text); }
+:deep(.deckghs-note-err) { background: color-mix(in srgb, var(--color-error, #d2322d) 18%, var(--color-main-background)); color: var(--color-main-text); border-radius: var(--border-radius); padding: 8px 12px; }
+.deckghs-connection-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+
 .deckghs-conn { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 4px 0 12px; }
 .deckghs-conn-text { flex: 1; }
 .deckghs-conn-text p { margin: 4px 0 0; }
-.deckghs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+:deep(.deckghs-actions) { display: flex; gap: 8px; flex-wrap: wrap; }
 .deckghs-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
 .deckghs-row label { display: flex; flex-direction: column; gap: 4px; }
-.deckghs-row input, .deckghs-row select, .deckghs-pat input { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); padding: 6px 8px; color: var(--color-main-text); }
-.deckghs-btn { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--color-border); border-radius: var(--border-radius-pill, 999px); padding: 6px 14px; background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; text-decoration: none; }
-.deckghs-btn.primary { background: var(--color-primary-element); border-color: var(--color-primary-element); color: var(--color-primary-element-text, #fff); }
-.deckghs-btn.danger { color: var(--color-error); }
-.deckghs-btn:disabled { opacity: 0.5; cursor: default; }
-.deckghs-btn:focus-visible, .deckghs-row input:focus-visible, .deckghs-row select:focus-visible, .deckghs-fields select:focus-visible { outline: 2px solid var(--color-main-text); outline-offset: 1px; }
+.deckghs-row input, .deckghs-row select, .deckghs-pat input { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); min-height: 40px; box-sizing: border-box; max-width: 100%; padding: 6px 10px; color: var(--color-main-text); }
+:deep(.deckghs-btn) { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--color-border); border-radius: var(--border-radius-pill, 999px); min-height: 42px; font-weight: 600; padding: 6px 18px; background: var(--color-background-hover); color: var(--color-main-text); cursor: pointer; text-decoration: none; }
+:deep(.deckghs-btn).primary { background: var(--color-primary-element); border-color: var(--color-primary-element); color: var(--color-primary-element-text, #fff); }
+:deep(.deckghs-btn).danger { color: var(--color-error); }
+:deep(.deckghs-btn):disabled { opacity: 0.5; cursor: default; }
+:deep(.deckghs-btn):focus-visible, .deckghs-row input:focus-visible, .deckghs-row select:focus-visible, .deckghs-fields select:focus-visible { outline: 2px solid var(--color-main-text); outline-offset: 1px; }
 .deckghs-map { border-top: 1px solid var(--color-border); padding: 12px 0; }
 .deckghs-map:first-of-type { margin-top: 12px; }
 .deckghs-map header { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
@@ -540,7 +483,7 @@ export default {
 .deckghs-spacer { flex: 1; }
 .deckghs-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 8px 0; }
 .deckghs-fields label { display: flex; flex-direction: column; gap: 4px; }
-.deckghs-fields select { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); padding: 6px 8px; color: var(--color-main-text); }
+.deckghs-fields select { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); min-height: 40px; box-sizing: border-box; max-width: 100%; padding: 6px 10px; color: var(--color-main-text); }
 .deckghs-users { margin-top: 8px; }
 .deckghs-subheading { margin: 16px 0 4px; font-size: 1.1em; }
 .deckghs-preview { margin-top: 12px; padding: 12px; border-inline-start: 3px solid var(--color-primary-element); }
@@ -551,4 +494,11 @@ export default {
 .deckghs-map summary:hover, .deckghs-pat summary:hover { color: var(--color-main-text); background: var(--color-background-hover); }
 .deckghs-pat { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border); }
 .deckghs-pat summary { cursor: pointer; color: var(--color-text-maxcontrast); }
+.deckghs-wrap label, .deckghs-wrap input, .deckghs-wrap textarea { min-width: 0; max-width: 100%; }
+.deckghs-wrap :deep(.deckghs-btn:hover:not(:disabled)) { filter: brightness(.94); }
+.deckghs-wrap :deep(.deckghs-btn:focus-visible) { outline: 2px solid var(--color-main-text); outline-offset: 2px; }
+.account-title { font-size: 1.35em; font-weight: bold; }
+@media (max-width: 1024px) {
+	.deckghs-wrap { padding-top: 56px; }
+}
 </style>

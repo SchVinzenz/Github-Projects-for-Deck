@@ -130,7 +130,7 @@ export default {
 </script>
 
 <style scoped>
-.deckghs-wrap { box-sizing: border-box; max-width: 860px; padding-left: clamp(40px, 5vw, 72px); display: flex; flex-direction: column; gap: 16px; font-size: 1.05rem; line-height: 1.5; }
+.deckghs-wrap { box-sizing: border-box; width: 100%; max-width: 820px; padding: 24px clamp(16px, 4vw, 48px); display: flex; flex-direction: column; gap: 16px; font-size: 1rem; line-height: 1.5; }
 .deckghs-card { padding: 4px 0 20px; }
 .deckghs-card + .deckghs-card { border-top: 1px solid var(--color-border); padding-top: 20px; }
 .deckghs-card h2 { margin: 0 0 8px; font-size: 1.35em; line-height: 1.3; }
@@ -140,15 +140,18 @@ export default {
 .deckghs-note { border-radius: var(--border-radius); padding: 8px 12px; }
 .deckghs-note-ok { background: color-mix(in srgb, var(--color-success, #46ba61) 18%, var(--color-main-background)); color: var(--color-main-text); }
 .deckghs-note-err { background: color-mix(in srgb, var(--color-error, #d2322d) 18%, var(--color-main-background)); color: var(--color-main-text); border-radius: var(--border-radius); padding: 8px 12px; }
-.deckghs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.deckghs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px 12px; margin: 8px 0; }
 .deckghs-grid label, .deckghs-block { display: flex; flex-direction: column; gap: 4px; }
 .deckghs-block { margin: 8px 0; }
-.deckghs-card input, .deckghs-card textarea { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); padding: 6px 8px; color: var(--color-main-text); font-family: monospace; }
+.deckghs-card input, .deckghs-card textarea { background: var(--color-main-background); border: 1px solid var(--color-border); border-radius: var(--border-radius); min-height: 40px; box-sizing: border-box; max-width: 100%; padding: 6px 10px; color: var(--color-main-text); font-family: monospace; }
 .deckghs-code { background: var(--color-background-hover); border-radius: var(--border-radius); padding: 4px 8px; font-size: 0.9em; word-break: break-all; }
-.deckghs-btn { border: 1px solid var(--color-border); border-radius: var(--border-radius-pill, 999px); padding: 6px 14px; background: var(--color-main-background); color: var(--color-main-text); cursor: pointer; }
+.deckghs-btn { border: 1px solid var(--color-border); border-radius: var(--border-radius-pill, 999px); min-height: 42px; font-weight: 600; padding: 6px 18px; background: var(--color-background-hover); color: var(--color-main-text); cursor: pointer; }
 .deckghs-btn.primary { background: var(--color-primary-element); border-color: var(--color-primary-element); color: var(--color-primary-element-text, #fff); }
 .deckghs-btn.big { align-self: flex-start; padding: 8px 24px; }
 .deckghs-btn.small { padding: 3px 10px; font-size: 0.85em; }
 .deckghs-btn:disabled { opacity: 0.5; cursor: default; }
 .deckghs-btn:focus-visible, .deckghs-card input:focus-visible, .deckghs-card textarea:focus-visible, .deckghs-card select:focus-visible { outline: 2px solid var(--color-main-text); outline-offset: 1px; }
+.deckghs-wrap label, .deckghs-wrap input, .deckghs-wrap textarea { min-width: 0; max-width: 100%; }
+.deckghs-wrap :deep(.deckghs-btn:hover:not(:disabled)) { filter: brightness(.94); }
+.deckghs-wrap :deep(.deckghs-btn:focus-visible) { outline: 2px solid var(--color-main-text); outline-offset: 2px; }
 </style>

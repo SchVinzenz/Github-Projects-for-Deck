@@ -7,6 +7,7 @@ Basis: `/index.php/apps/deckgithubsync`, Auth: Nextcloud-Session (+ CSRF).
 | Methode | Pfad | Beschreibung |
 |---|---|---|
 | GET | `/api/v1/mappings` | Eigene Mappings mit `conflictPolicy` und `history` (maximal zehn Läufe) listen |
+| POST | `/api/v1/mapping-preview` | Vorschau für die Einrichtung mit denselben Parametern wie beim Anlegen. Speichert kein Mapping. Maximal fünf Vorschauen pro Nutzer in fünf Minuten. |
 | POST | `/api/v1/mappings` | Anlegen (`deckBoardId`, `githubOwner`, `githubNumber`, `direction`, `fieldConfig`, `githubRepository?`) – löst Project-ID + Feld-IDs auf |
 | PUT | `/api/v1/mappings/{id}` | Richtung, Feldconfig (optional `fieldConfig._conflict` mit `newest`, `deck` oder `github`), `dateFieldId`, `githubRepository` ändern |
 | GET | `/api/v1/mappings/{id}/date-fields` | Verfügbare GitHub-Datumsfelder für das Mapping |

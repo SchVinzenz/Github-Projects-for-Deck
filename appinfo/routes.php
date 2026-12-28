@@ -13,6 +13,7 @@ return [
 		['name' => 'settings#setAdmin', 'url' => '/api/v1/admin', 'verb' => 'PUT'],
 		['name' => 'settings#listMappings', 'url' => '/api/v1/mappings', 'verb' => 'GET'],
 		['name' => 'settings#mappingDateFields', 'url' => '/api/v1/mappings/{id}/date-fields', 'verb' => 'GET'],
+		['name' => 'settings#previewMapping', 'url' => '/api/v1/mapping-preview', 'verb' => 'POST'],
 		['name' => 'settings#createMapping', 'url' => '/api/v1/mappings', 'verb' => 'POST'],
 		['name' => 'settings#updateMapping', 'url' => '/api/v1/mappings/{id}', 'verb' => 'PUT'],
 		['name' => 'settings#deleteMapping', 'url' => '/api/v1/mappings/{id}', 'verb' => 'DELETE'],

@@ -68,16 +68,25 @@ App dient als Fallback für Sync ohne nutzbares persönliches Token.
 
 ## Mapping anlegen
 
-Persönliche Einstellungen → *Neues Mapping*: Deck-Board und ein automatisch
-geladenes GitHub Project wählen, Richtung wählen und ein **Issue-Repository**
-aus den Vorschlägen wählen. Ohne Repository legt die App weiterhin Project-Drafts
-an. Wird ein Repository bei einem bestehenden Mapping eingetragen, werden
-bereits verknüpfte Drafts beim nächsten Sync in Issues in diesem Repository
-umgewandelt. Falls ein Project
-nicht in der Liste erscheint, können Owner und Project-Nummer weiter manuell
-eingegeben werden. Danach optional pro
-Feld (Titel, Beschreibung, Status, Labels, Assignees, Start-/Fälligkeitsdatum, Kommentare)
-die Richtung feintunen sowie GitHub-Logins auf Deck-Benutzer mappen.
+Öffne **Persönliche Einstellungen → Deck-GitHub Sync**. Beim ersten Mal
+erscheint der Assistent direkt. Für weitere Verbindungen wählst du **Neues Mapping**.
+
+1. Verbinde GitHub per OAuth oder Token. Bei bestehender Verbindung überspringt
+   der Assistent diesen Schritt. Eine konfigurierte GitHub-App kannst du alternativ
+   für die manuelle Projektauswahl verwenden.
+2. Wähle dein Deck-Board.
+3. Wähle das GitHub-Projekt aus der Liste oder gib Benutzer bzw. Organisation
+   und Projektnummer ein.
+4. Lege die Richtung für das Board und einzelne Felder fest. Für GitHub-Issues
+   gib ein Repository an. Ohne Repository entstehen Projektentwürfe.
+5. Prüfe die **Vorschau**. Mit **Zurück** kannst du deine Auswahl ändern.
+   Bis hierhin wird kein Mapping gespeichert.
+6. Klicke auf **Synchronisation aktivieren**. Ab jetzt können Hintergrundjobs
+   Änderungen übertragen. Mit **Jetzt syncen** kannst du den Abgleich sofort starten.
+
+Ordne für Zuweisungen anschließend die GitHub-Logins den Deck-Benutzern zu.
+Wenn du bei einem bestehenden Mapping ein Repository einträgst, wandelt der
+nächste Sync verknüpfte Entwürfe in Issues in diesem Repository um.
 
 Deck-Listen werden als Optionen des GitHub-Project-Felds **Status** angelegt;
 GitHub-Statusoptionen werden als Deck-Listen angelegt. Die GitHub-Board-Ansicht

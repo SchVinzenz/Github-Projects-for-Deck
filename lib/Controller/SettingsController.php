@@ -17,7 +17,10 @@ use OCA\DeckGithubSync\Db\UserMapMapper;
 use OCA\DeckGithubSync\Service\DeckService;
 use OCA\DeckGithubSync\Service\GithubClientService;
 use OCA\DeckGithubSync\Service\GithubProjectService;
+use OCA\DeckGithubSync\Service\GithubRateLimitException;
 use OCA\DeckGithubSync\Service\SyncHistory;
+use OCA\DeckGithubSync\Service\SyncPreview;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -76,7 +79,42 @@ class SettingsController extends Controller {
 	}
 
 	#[NoAdminRequired]
+	#[UserRateLimit(limit: 5, period: 300)]
+	public function previewMapping(int $deckBoardId, string $githubOwner, int $githubNumber, string $direction = 'both', array $fieldConfig = [], string $githubRepository = ''): DataResponse {
+		$map = $this->prepareMapping($deckBoardId, $githubOwner, $githubNumber, $direction, $fieldConfig, $githubRepository);
+		if ($map instanceof DataResponse) {
+			return $map;
+		}
+		try {
+			$preview = new SyncPreview($this->deck, $this->projects, $this->itemMaps);
+			return new DataResponse($preview->build($map));
+		} catch (GithubRateLimitException $e) {
+			return new DataResponse(['retryAt' => $e->getRetryAt()], 429);
+		} catch (\Throwable) {
+			return new DataResponse(['error' => $this->l->t('Preview failed.')], Http::STATUS_BAD_GATEWAY);
+		}
+	}
+
+	#[NoAdminRequired]
 	public function createMapping(int $deckBoardId, string $githubOwner, int $githubNumber, string $direction = 'both', array $fieldConfig = [], string $githubRepository = ''): DataResponse {
+		$map = $this->prepareMapping($deckBoardId, $githubOwner, $githubNumber, $direction, $fieldConfig, $githubRepository);
+		if ($map instanceof DataResponse) {
+			return $map;
+		}
+		try {
+			$fields = $this->projects->getFields($this->userId ?? '', $map->getGithubProjectId());
+		} catch (\Throwable $e) {
+			return new DataResponse(['error' => $this->l->t('GitHub Project could not be read.')], Http::STATUS_BAD_GATEWAY);
+		}
+		$map->setStatusFieldId($fields['statusFieldId']);
+		$map->setDateFieldId((string)($fields['dateFieldId'] ?? ''));
+		$map->setStartFieldId((string)($fields['startDateFieldId'] ?? ''));
+		$map->setLastSync(0);
+		$this->maps->insert($map);
+		return new DataResponse($this->serialize($map), Http::STATUS_CREATED);
+	}
+
+	private function prepareMapping(int $deckBoardId, string $githubOwner, int $githubNumber, string $direction = 'both', array $fieldConfig = [], string $githubRepository = ''): BoardMap|DataResponse {
 		if (!in_array($direction, ['both', 'deck_to_github', 'github_to_deck'], true)) {
 			return new DataResponse(['error' => $this->l->t('Invalid direction')], Http::STATUS_BAD_REQUEST);
 		}
@@ -105,11 +143,6 @@ class SettingsController extends Controller {
 				return new DataResponse(['error' => $this->l->t('A mapping already exists for this Deck board and GitHub Project.')], Http::STATUS_CONFLICT);
 			}
 		}
-		try {
-			$fields = $this->projects->getFields($this->userId ?? '', $projectId);
-		} catch (\Throwable $e) {
-			return new DataResponse(['error' => $this->l->t('GitHub Project could not be read.')], Http::STATUS_BAD_GATEWAY);
-		}
 		$map = new BoardMap();
 		$map->setUserId($this->userId ?? '');
 		$map->setDeckBoardId($deckBoardId);
@@ -119,12 +152,7 @@ class SettingsController extends Controller {
 		$map->setGithubRepository($githubRepository);
 		$map->setDirection($direction);
 		$map->setFieldConfig((string)json_encode($fieldConfig));
-		$map->setStatusFieldId($fields['statusFieldId']);
-		$map->setDateFieldId((string)($fields['dateFieldId'] ?? ''));
-		$map->setStartFieldId((string)($fields['startDateFieldId'] ?? ''));
-		$map->setLastSync(0);
-		$this->maps->insert($map);
-		return new DataResponse($this->serialize($map), Http::STATUS_CREATED);
+		return $map;
 	}
 
 	#[NoAdminRequired]
@@ -269,7 +297,10 @@ class SettingsController extends Controller {
 			&& $this->config->getAppValue('deckgithubsync', 'oauth_client_secret', '') !== '';
 		$token = $this->github->getUserToken($this->userId ?? '');
 		if ($token === '') {
-			return new DataResponse(['connected' => false, 'oauth' => $oauth]);
+			$serverConfigured = $this->github->getAppId() !== ''
+				&& $this->github->getInstallationId($this->userId ?? '') !== ''
+				&& $this->config->getAppValue('deckgithubsync', 'github_private_key', '') !== '';
+			return new DataResponse(['connected' => false, 'oauth' => $oauth, 'serverConfigured' => $serverConfigured]);
 		}
 		try {
 			$token = $this->github->getUserAccessToken($this->userId ?? '');
@@ -302,7 +333,7 @@ class SettingsController extends Controller {
 	#[NoAdminRequired]
 	public function disconnectGithub(): DataResponse {
 		$this->github->clearUserToken($this->userId ?? '');
-		return new DataResponse(['connected' => false]);
+		return $this->githubStatus();
 	}
 
 	private function serialize(BoardMap $m): array {
