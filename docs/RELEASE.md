@@ -9,6 +9,27 @@ In the examples below, replace `X.Y.Z` with the version being released (for exam
 - Obtain an App Store certificate for the app ID `deckgithubsync` and register the app ID, following the [official App Developer Guide](https://nextcloudappstore.readthedocs.io/en/latest/developer.html). Keep the private key outside the repository; the examples expect it at `~/.nextcloud/certificates/deckgithubsync.key`.
 - Review the source and Git history before changing repository visibility. Confirm that all screenshot URLs in `appinfo/info.xml` return images without authentication.
 
+## Automatic App Store publication
+
+Add a repository Actions secret named `NEXTCLOUD_APPSTORE_TOKEN` under
+[Settings → Secrets and variables → Actions](https://github.com/SchVinzenz/Github-Projects-for-Deck/settings/secrets/actions).
+Use the [App Store account token](https://apps.nextcloud.com/account/token) of a
+maintainer who can publish this app. Keep the signing key local.
+
+Publishing a stable GitHub release triggers **Publish to Nextcloud App Store**.
+Upload the archive and signature before publishing, for example by creating a
+draft first. The workflow checks the public archive against Nextcloud's public
+certificate, verifies the app ID and tag, then submits the download URL and
+signature to the [App Store API](https://nextcloudappstore.readthedocs.io/en/latest/api/restapi.html).
+It skips prereleases. Publishing from another workflow using GitHub's built-in
+`GITHUB_TOKEN` may not trigger a release event. Use the manual run below in that case.
+
+To retry or submit an existing release, open **Actions → Publish to Nextcloud App Store
+→ Run workflow** on `main`. Enter a stable tag such as `v1.1.0`. Keep **Verify the signed
+assets without publishing** selected for a dry run. Deselect it to submit the release.
+Check the workflow result and the [store listing](https://apps.nextcloud.com/apps/deckgithubsync).
+If the token changes, update the repository secret.
+
 ## Release steps
 
 After preparing the version and changelog in step 1, `scripts/release.sh` can run steps 2–5 locally instead of doing them by hand. It checks version and changelog, runs `npm ci` and `npm run build`, commits, tags, creates the archive, and signs and verifies it. It does not validate `info.xml` against the schema, run the PHP checks, or push; continue with steps 6 and 7 afterwards.
@@ -59,6 +80,6 @@ After preparing the version and changelog in step 1, `scripts/release.sh` can ru
    ```
 
    Alternatively, create the release in the GitHub web interface and upload both files. The archive asset URL is the public HTTPS download URL, for example `https://github.com/SchVinzenz/Github-Projects-for-Deck/releases/download/vX.Y.Z/deckgithubsync-X.Y.Z.tar.gz`.
-7. Submit the release through the [App Store release form](https://apps.nextcloud.com/developer/apps/releases/new) or API: use the GitHub archive download URL, leave *Nightly* unchecked, and paste the contents of `dist/deckgithubsync-X.Y.Z.signature.txt` as the signature. Verify the listing, screenshots, and installation from the store.
+7. Check the [publication workflow](https://github.com/SchVinzenz/Github-Projects-for-Deck/actions/workflows/nextcloud-store.yml) and verify the store listing, screenshots and installation. If automation is unavailable, submit the archive URL and signature through the [release form](https://apps.nextcloud.com/developer/apps/releases/new) with *Nightly* unchecked.
 
 Do not claim a GitHub Projects board screenshot until an actual Project is connected and captured. The current gallery shows the setup wizard with simulated GitHub data and a local Deck demonstration.
