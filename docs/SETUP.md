@@ -5,6 +5,15 @@
 - Nextcloud 31–36, Deck-App installiert und aktiviert
 - GitHub-Konto; für Server-Sync optional eine GitHub App, für Nutzer-Login optional eine GitHub OAuth App
 
+## Installation über den Nextcloud App Store
+
+1. Öffne als Admin **Apps** und suche nach **Deck-GitHub Sync**.
+2. Installiere und aktiviere die App.
+3. Binde GitHub wie unten beschrieben an und lege anschließend ein Mapping an.
+4. Prüfe die **Vorschau** zunächst mit einem Test-Board und einem Testprojekt, bevor du die Synchronisation aktivierst.
+
+Falls der App Store auf deinem Server deaktiviert ist, verwende die manuelle Installation unten.
+
 ## Manuelle Installation in einer regulären Nextcloud
 
 Die App ist ein Quellcode-Release mit bereits gebauten Frontend-Dateien unter

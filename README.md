@@ -36,9 +36,7 @@ Deck attachments stay in Nextcloud. Assignees require a GitHub-to-Nextcloud user
 
 ## Install and configure
 
-Until an App Store release is available, follow the [manual installation and setup guide](docs/SETUP.md). The repository includes built frontend assets, so installing from source does not require Node.js on the Nextcloud server.
-
-1. Enable Deck and install this app in a Nextcloud app directory named `deckgithubsync`.
+1. Enable Deck and install [Deck-GitHub Sync](https://apps.nextcloud.com/apps/deckgithubsync) from the Nextcloud App Store. If the App Store is disabled, follow the [manual installation guide](docs/SETUP.md). The repository includes built frontend assets, so installing from source does not require Node.js on the Nextcloud server.
 2. Configure a GitHub OAuth app in the Nextcloud admin settings, or connect with a personal access token.
 3. In personal settings, select a Deck board and GitHub Project. Optionally choose an Issue repository.
 4. Choose sync directions and user mappings, then run a manual sync on test data.
